@@ -52,9 +52,9 @@ export const tier2Schema = z
       .enum(["<2500", "2500-5000", "5000-10000", "10000-20000", "20000-30000", ">30000", "unknown", "not_now"])
       .optional(),
   })
-  .superRefine((val: Record<string, unknown>, ctx: { addIssue: (i: { path: (string | number)[]; code: string; message: string }) => void }) => {
-    const mentoring = val["mentoringInterest"];
-    const budget = val["budgetRange"];
+  .superRefine((val, ctx) => {
+    const mentoring = val.mentoringInterest;
+    const budget = val.budgetRange;
     if (
       mentoring !== "yes" &&
       mentoring !== "maybe" &&
@@ -68,10 +68,10 @@ export const tier2Schema = z
         message: "Ne devrait pas être défini sans intérêt mentorat",
       });
     }
-    const goal = val["goal"];
+    const goal = val.goal;
     if (
       (goal === "project" || goal === "business") &&
-      val["goalSituation"] !== undefined
+      val.goalSituation !== undefined
     ) {
       ctx.addIssue({
         path: ["goalSituation"],
@@ -81,7 +81,7 @@ export const tier2Schema = z
     }
     if (
       (goal === "employment" || goal === "career") &&
-      val["goalProjectStage"] !== undefined
+      val.goalProjectStage !== undefined
     ) {
       ctx.addIssue({
         path: ["goalProjectStage"],

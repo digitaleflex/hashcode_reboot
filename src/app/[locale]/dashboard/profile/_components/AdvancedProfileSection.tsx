@@ -158,7 +158,7 @@ export function AdvancedProfileSection({
             <RebootButton
               type="button"
               size="md"
-              variant="secondary"
+              variant="ghost"
               disabled={saving || !dirty}
               onClick={() => {
                 setDraft(initial);
