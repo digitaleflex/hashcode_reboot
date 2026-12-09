@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
   Users,
@@ -14,6 +14,8 @@ import {
   GraduationCap,
   ChevronRight,
   CalendarDays,
+  Plus,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fetchJson, withRetryAfter } from "@/components/reboot/admin/lib/fetchJson";
@@ -183,6 +185,232 @@ async function loadStats(): Promise<StatsResponse> {
   return data as StatsResponse;
 }
 
+const DOMAIN_OPTIONS = [
+  { value: "", label: "Tous domaines" },
+  { value: "web", label: "Web" },
+  { value: "cybersecurity", label: "Cybersécurité" },
+  { value: "ai", label: "IA" },
+] as const;
+
+const LEVEL_OPTIONS = [
+  { value: "", label: "Tous niveaux" },
+  { value: "beginner", label: "Débutant" },
+  { value: "practicing", label: "Intermédiaire" },
+  { value: "autonomous", label: "Autonome" },
+  { value: "advanced", label: "Avancé" },
+] as const;
+
+const STATUS_OPTIONS = [
+  { value: "draft", label: "Brouillon" },
+  { value: "published", label: "Publié" },
+  { value: "archived", label: "Archivé" },
+] as const;
+
+function CreateWorkshopPanel() {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const [form, setForm] = React.useState({
+    slug: "",
+    title: "",
+    description: "",
+    domain: "",
+    level: "",
+    status: "draft",
+  });
+  const [feedback, setFeedback] = React.useState<{ ok: boolean; message: string } | null>(null);
+
+  const reset = () => {
+    setForm({ slug: "", title: "", description: "", domain: "", level: "", status: "draft" });
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    if (!form.slug.trim() || !form.title.trim()) {
+      setFeedback({ ok: false, message: "Slug et titre requis." });
+      return;
+    }
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const { res, data, error, code, retryAfterSec } = await fetchJson(
+        "/api/admin/workshops",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            slug: form.slug.trim().toLowerCase(),
+            title: form.title.trim(),
+            description: form.description.trim() || undefined,
+            domain: form.domain || undefined,
+            level: form.level || undefined,
+            status: form.status,
+          }),
+        },
+      );
+      if (res.status === 401 || code === "UNAUTHORIZED") {
+        window.location.href = "/admin/login";
+        return;
+      }
+      if (!res.ok) {
+        setFeedback({
+          ok: false,
+          message:
+            code === "RATE_LIMITED"
+              ? withRetryAfter(error ?? "Trop de requêtes.", retryAfterSec)
+              : error ?? "Création impossible.",
+        });
+        return;
+      }
+      setFeedback({ ok: true, message: `Atelier « ${data?.workshop?.title ?? form.title} » créé.` });
+      reset();
+      await queryClient.invalidateQueries({ queryKey: ["admin", "workshops"] });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const field =
+    "h-9 w-full rounded-md border border-border bg-card px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime/40";
+
+  return (
+    <section className="rounded-lg border border-border/60 bg-card/40">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls="create-workshop-panel"
+        className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left min-h-[44px]"
+      >
+        <span className="flex items-center gap-2">
+          <Plus className="size-4 text-lime" aria-hidden />
+          <span className="text-sm font-semibold text-foreground">Nouvel atelier</span>
+          <span className="text-xs text-muted-foreground">
+            structure pédagogique à remplir ensuite dans le détail
+          </span>
+        </span>
+        <ChevronRight
+          className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-90")}
+          aria-hidden
+        />
+      </button>
+
+      {open && (
+        <form id="create-workshop-panel" onSubmit={submit} className="space-y-3 border-t border-border/60 px-4 py-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Slug (unique, kebab-case)</span>
+              <input
+                value={form.slug}
+                onChange={(e) => setForm({ ...form, slug: e.target.value })}
+                placeholder="initiation-web-html"
+                className={field}
+                required
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Titre</span>
+              <input
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                placeholder="Initiation au Web"
+                className={field}
+                required
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+              <span className="text-muted-foreground">Description</span>
+              <input
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="Objectif de l'atelier…"
+                className={field}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Domaine</span>
+              <select
+                value={form.domain}
+                onChange={(e) => setForm({ ...form, domain: e.target.value })}
+                className={field}
+              >
+                {DOMAIN_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Niveau</span>
+              <select
+                value={form.level}
+                onChange={(e) => setForm({ ...form, level: e.target.value })}
+                className={field}
+              >
+                {LEVEL_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Statut</span>
+              <select
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value })}
+                className={field}
+              >
+                {STATUS_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {feedback && (
+            <p
+              role="status"
+              className={cn(
+                "text-sm",
+                feedback.ok ? "text-lime" : "text-red-400",
+              )}
+            >
+              {feedback.message}
+            </p>
+          )}
+
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-md bg-lime px-3 py-2 text-sm font-medium text-black transition-colors hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {saving ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Plus className="size-4" aria-hidden />}
+              Créer l&apos;atelier
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setFeedback(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <X className="size-4" aria-hidden />
+              Fermer
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 function StatCard({
   icon: Icon,
   label,
@@ -243,6 +471,8 @@ export default function AdminAteliersPage() {
           Pilotage des ateliers : structure pédagogique, inscriptions, soumissions et quiz.
         </p>
       </header>
+
+      <CreateWorkshopPanel />
 
       {/* Statistiques globales */}
       <section className="space-y-3">

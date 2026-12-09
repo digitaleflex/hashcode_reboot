@@ -1,13 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { requireAdminRole } from "@/lib/admin-auth";
+import { requireAdminRole, getAdminRole, checkCSRF } from "@/lib/admin-auth";
+import { audit } from "@/lib/admin-audit";
 import { rateLimit, rateKey } from "@/lib/rate-limit";
-import { WORKSHOP_STATUSES } from "@/lib/workshops/validation";
+import { blockIfTesting } from "@/lib/test-guard";
+import { bodyLimit } from "@/lib/body-limit";
+import { validateWorkshopCreate, WORKSHOP_STATUSES } from "@/lib/workshops/validation";
 import {
   AppError,
   ForbiddenError,
   RateLimitError,
+  ValidationError,
   errorToResponse,
+  parseJsonBody,
 } from "@/lib/errors";
 
 export const runtime = "nodejs";
@@ -186,6 +191,89 @@ export async function GET(req: NextRequest) {
     })),
     total: workshops.length,
     });
+  } catch (err) {
+    return errorToResponse(err);
+  }
+}
+
+/**
+ * POST /api/admin/workshops — crée un atelier (brouillon par défaut).
+ *
+ * AUTH   : admin operator + CSRF.
+ * INPUT  : { slug, title, description?, status?, domain?, level? } validé
+ *          par validateWorkshopCreate (source unique côté admin et membre).
+ * OUTPUT : 201 { ok: true, workshop: { id, slug, title, status, … } }.
+ * ERRORS : 403 (rôle/CSRF), 409 (slug déjà pris), 422 (payload), 429.
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const blocked = blockIfTesting();
+    if (blocked) return blocked;
+    const tooLarge = bodyLimit(req);
+    if (tooLarge) return tooLarge;
+
+    if (!(await requireAdminRole(req, "operator"))) {
+      throw new ForbiddenError("Opérateur requis.");
+    }
+    if (!checkCSRF(req)) {
+      throw new ForbiddenError("CSRF validation failed.");
+    }
+    const rl = await rateLimit(`admin-workshops-write:${rateKey(req)}`, {
+      capacity: 30,
+      windowMs: 60_000,
+    });
+    if (!rl.ok) throw new RateLimitError("Trop de requêtes.", rl.retryAfterMs);
+
+    const body = await parseJsonBody(req);
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      throw new ValidationError("Corps JSON attendu (objet).");
+    }
+    const parsed = validateWorkshopCreate(body as Record<string, unknown>);
+    if (!parsed.ok) {
+      throw new ValidationError(parsed.error);
+    }
+
+    const existing = await db.workshop.findUnique({
+      where: { slug: parsed.data.slug },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new AppError(`Le slug « ${parsed.data.slug} » existe déjà.`, {
+        status: 409,
+        code: "SLUG_TAKEN",
+      });
+    }
+
+    const workshop = await db.workshop.create({
+      data: {
+        slug: parsed.data.slug,
+        title: parsed.data.title,
+        description: parsed.data.description ?? null,
+        status: parsed.data.status,
+        domain: parsed.data.domain ?? null,
+        level: parsed.data.level ?? null,
+      },
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        description: true,
+        status: true,
+        domain: true,
+        level: true,
+        createdAt: true,
+      },
+    });
+
+    void audit(
+      "workshop.create",
+      "workshop",
+      workshop.id,
+      { slug: workshop.slug, status: workshop.status },
+      { type: "admin", role: (await getAdminRole(req)) ?? "operator" },
+    ).catch(() => {});
+
+    return NextResponse.json({ ok: true, workshop }, { status: 201 });
   } catch (err) {
     return errorToResponse(err);
   }
