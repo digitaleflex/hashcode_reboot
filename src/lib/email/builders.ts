@@ -1351,6 +1351,11 @@ export interface AdminInvitationEmailInput {
 }
 
 /**
+ * @deprecated Ancien flux admin nominatif (AdminUser + /admin/setup).
+ * Aucun appelant : les accès se font via `Member.adminRole`
+ * (POST /api/admin/invite). Conservé pour écouler le stock existant,
+ * à supprimer avec la migration Prisma (drop `AdminInvitation`).
+ *
  * Email d'invitation d'un compte admin (espace /admin).
  * Le lien porte un jeton à usage unique (7 jours) vers /admin/setup.
  */

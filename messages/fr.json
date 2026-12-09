@@ -1729,7 +1729,8 @@
         },
         "empty": {
           "title": "Aucun événement à venir pour le moment.",
-          "description": "Les prochaines sessions seront bientôt annoncées."
+          "description": "Les prochaines sessions seront bientôt annoncées.",
+          "cta": "Voir tout l'agenda"
         },
         "openLinkTitle": "Ouvrir le lien",
         "status": {

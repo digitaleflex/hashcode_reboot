@@ -29,6 +29,7 @@ const SECTION_MAP: Record<string, string> = {
   "/admin/members": "section-members",
   "/admin/invitations": "section-invitations",
   "/admin/marketing": "section-marketing",
+  "/admin/rewards": "section-rewards",
   "/admin/email-deliverability": "section-email-deliverability",
   "/admin/events": "section-events",
   "/admin/missions": "section-missions",
@@ -43,6 +44,7 @@ const routeMap: Record<string, string> = {
   "section-members": "/admin/members",
   "section-invitations": "/admin/invitations",
   "section-marketing": "/admin/marketing",
+  "section-rewards": "/admin/rewards",
   "section-email-deliverability": "/admin/email-deliverability",
   "section-events": "/admin/events",
   "section-missions": "/admin/missions",
@@ -83,6 +85,16 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     try {
       const response = await fetch("/api/admin/logout", { method: "POST" });
       if (response.ok) {
+        try {
+          // Le minuteur local ne doit pas survivre à la déconnexion, sinon
+          // la prochaine visite affiche "Session terminée" à tort.
+          // Purge v2 + legacy (anciens navigateurs avec l'ancienne clé).
+          window.localStorage.removeItem("hashcode-admin-session-start-v2");
+          window.localStorage.removeItem("hashcode-admin-session-start");
+          window.localStorage.removeItem("hashcode-admin-draft-restored");
+        } catch {
+          /* stockage indisponible */
+        }
         queryClient.clear();
         router.push("/");
         toast({ title: t("header.logoutSuccess") });
@@ -184,4 +196,4 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       />
     </div>
   );
-}// #UI-016 TODO: Admin mobile drawer (extend ADMIN_ITEMS ou créer drawer mobile)
+}

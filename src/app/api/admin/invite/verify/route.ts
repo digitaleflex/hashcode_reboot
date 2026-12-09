@@ -5,6 +5,13 @@ import { db } from "@/lib/db";
 export const runtime = "nodejs";
 
 /**
+ * @deprecated Ancien flux d'invitation nominative (AdminUser).
+ * Source de vérité actuelle : `Member.adminRole` via POST /api/admin/invite.
+ * Cette route ne sert qu'à finir d'écouler les jetons déjà envoyés avant la
+ * migration — ne plus créer de nouvelles `AdminInvitation` (aucun appelant
+ * à `sendAdminInvitationEmail`). Suppression complète = migration Prisma
+ * (drop `AdminInvitation` + `AdminUser`/`AdminSession`) une fois le stock à 0.
+ *
  * GET /api/admin/invite/verify?token=xxx — valide un jeton d'invitation.
  *
  * Route PUBLIQUE (aucune session) : c'est le lien reçu par email qui fait

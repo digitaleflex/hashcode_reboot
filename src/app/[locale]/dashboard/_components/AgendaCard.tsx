@@ -171,13 +171,19 @@ export function AgendaCard() {
 
       {!loading && !error && events.length === 0 && (
         <div className="text-center py-8">
-          <Calendar className="size-8 text-muted-foreground/20 mx-auto mb-3" />
+          <Calendar className="size-8 text-muted-foreground/20 mx-auto mb-3" aria-hidden />
           <p className="text-sm text-muted-foreground">
             {t("empty.title")}
           </p>
           <p className="text-xs text-muted-foreground/60 mt-1">
             {t("empty.description")}
           </p>
+          <a
+            href="/dashboard/agenda"
+            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-md border border-border px-4 py-2 text-xs font-medium text-foreground transition-colors hover:border-lime/60 hover:text-lime"
+          >
+            {t("empty.cta")}
+          </a>
         </div>
       )}
 
@@ -330,4 +336,4 @@ export function AgendaCard() {
       )}
     </section>
   );
-}// #UI-015 TODO: ajouter EmptyState (icône + texte + CTA) quand agenda vide
+}

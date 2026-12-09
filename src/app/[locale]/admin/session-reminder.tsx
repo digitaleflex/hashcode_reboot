@@ -5,32 +5,55 @@ import { Clock, X, Save } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 /**
- * Rappel d'expiration de session admin (12h).
+ * Rappel d'expiration de session admin (30 j = session membre OTP).
  * Affiche un rappel ~15 min puis ~2 min avant expiration, sauvegarde les
  * brouillons (note membre + import CSV) en localStorage et les restaure
  * après reconnexion.
  *
  * L'expiration exacte vit dans le cookie HttpOnly : on estime le départ
- * via `hashcode-admin-session-start` (posé au login, figé ensuite).
+ * via `hashcode-admin-session-start` (créé à la première visite admin,
+ * resynchronisé si périmé alors que le serveur nous a laissé entrer).
  */
 
-const SESSION_MS = 12 * 60 * 60 * 1000;
+const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const WARN_FIRST_MS = 15 * 60 * 1000;
 const WARN_LAST_MS = 2 * 60 * 1000;
 
-const KEY_START = "hashcode-admin-session-start";
+const KEY_START = "hashcode-admin-session-start-v2";
+const LEGACY_START_KEYS = ["hashcode-admin-session-start"];
 const KEY_NOTE = "hashcode-admin-draft-note";
 const KEY_IMPORT = "hashcode-admin-draft-import";
 const KEY_RESTORED = "hashcode-admin-draft-restored";
+
+function purgeLegacyStart(): void {
+  try {
+    for (const k of LEGACY_START_KEYS) window.localStorage.removeItem(k);
+  } catch {
+    /* stockage indisponible */
+  }
+}
 
 type DraftNote = { text: string; memberId: string | null; at: number };
 type DraftImport = { text: string; at: number };
 
 function readStart(): number {
+  purgeLegacyStart();
   try {
     const raw = window.localStorage.getItem(KEY_START);
     const n = raw ? Number(raw) : NaN;
-    if (Number.isFinite(n) && n > 0 && n <= Date.now()) return n;
+    if (Number.isFinite(n) && n > 0 && n <= Date.now()) {
+      // Ce composant ne s'affiche que dans AdminShell, donc après que le
+      // layout serveur a validé la session admin. Si le départ stocké est
+      // plus vieux que SESSION_MS, c'est un minuteur périmé (jamais
+      // réinitialisé au login) : on le resynchronise au lieu d'afficher
+      // "Session terminée" à tort.
+      if (Date.now() - n > SESSION_MS) {
+        const now = Date.now();
+        window.localStorage.setItem(KEY_START, String(now));
+        return now;
+      }
+      return n;
+    }
     const now = Date.now();
     window.localStorage.setItem(KEY_START, String(now));
     return now;
@@ -97,13 +120,12 @@ function formatRemaining(ms: number): string {
 
 export function SessionReminder() {
   const t = useTranslations("admin.sidebar.sessionReminder");
-  const [expiry] = React.useState<number>(() =>
+  const [expiry, setExpiry] = React.useState<number>(() =>
     typeof window === "undefined" ? Date.now() + SESSION_MS : readStart() + SESSION_MS,
   );
   const [now, setNow] = React.useState<number>(0);
   const [dismissedFirst, setDismissedFirst] = React.useState(false);
   const [dismissedLast, setDismissedLast] = React.useState(false);
-  const [expiredDismissed, setExpiredDismissed] = React.useState(false);
   const [restoreInfo, setRestoreInfo] = React.useState<string | null>(null);
   const [saveInfo, setSaveInfo] = React.useState<string | null>(null);
   const restoredRef = React.useRef(false);
@@ -203,12 +225,23 @@ export function SessionReminder() {
   const showFirst =
     remaining > 0 && remaining <= WARN_FIRST_MS && remaining > WARN_LAST_MS && !dismissedFirst;
   const showLast = remaining > 0 && remaining <= WARN_LAST_MS && !dismissedLast;
-  const expired = remaining <= 0;
-  const showExpired = expired && !expiredDismissed;
+  const expired = now > 0 && remaining <= 0;
 
-  // À l'expiration, fige les brouillons une dernière fois.
+  // Faux positif impossible à afficher : ce composant ne monte que si le
+  // layout serveur a validé la session admin. Si le minuteur local dit
+  // "expiré", on fige les brouillons puis on resynchronise en silence au
+  // lieu d'afficher "Session terminée" à tort.
   React.useEffect(() => {
-    if (expired) saveDrafts(false);
+    if (!expired) return;
+    saveDrafts(false);
+    const nowTs = Date.now();
+    try {
+      window.localStorage.setItem(KEY_START, String(nowTs));
+    } catch {
+      /* stockage indisponible */
+    }
+    setExpiry(nowTs + SESSION_MS);
+    setNow(nowTs);
   }, [expired]);
 
   function handleManualSave() {
@@ -230,7 +263,7 @@ export function SessionReminder() {
     }
   }
 
-  if (!showFirst && !showLast && !showExpired && !restoreInfo && !saveInfo) return null;
+  if (!showFirst && !showLast && !restoreInfo && !saveInfo) return null;
 
   return (
     <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4">
@@ -300,32 +333,6 @@ export function SessionReminder() {
               type="button"
               onClick={() => (showLast ? setDismissedLast(true) : setDismissedFirst(true))}
               aria-label={t("closeReminderAria")}
-              className="inline-flex size-9 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-lime"
-            >
-              <X className="size-4" aria-hidden />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {showExpired && (
-        <div
-          role="alert"
-          className="pointer-events-auto w-full max-w-md rounded-md border border-destructive/40 bg-card px-4 py-3 shadow-lg"
-        >
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-foreground">
-                {t("expiredTitle")}
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                {t("expiredHint")}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setExpiredDismissed(true)}
-              aria-label={t("closeExpiredAria")}
               className="inline-flex size-9 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-lime"
             >
               <X className="size-4" aria-hidden />
