@@ -16,7 +16,8 @@ const SECURITY_HEADERS = [
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' https://vercel.live",
+      // static.cloudflareinsights.com : beacon RUM injecté par Cloudflare (proxy).
+      "script-src 'self' 'unsafe-inline' https://vercel.live https://static.cloudflareinsights.com",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
@@ -41,7 +42,9 @@ const SECURITY_HEADERS = [
   // Restrict powerful APIs.
   {
     key: "Permissions-Policy",
-    value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+    // interest-cohort (FLoC) retiré : fonctionnalité dépréciée, Chrome loggue
+    // "Unrecognized feature" dans la console.
+    value: "camera=(), microphone=(), geolocation=()",
   },
   // HSTS (only meaningful over HTTPS; safe to set always).
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
