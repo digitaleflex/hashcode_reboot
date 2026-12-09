@@ -2231,6 +2231,31 @@
         "saveButton": "Enregistrer",
         "genericError": "Erreur lors de la mise à jour.",
         "networkError": "Erreur réseau. Vérifie ta connexion."
+      },
+      "advanced": {
+        "title": "Profil avancé",
+        "description": "Domaine, niveau, objectif… prévisualise avant d'enregistrer.",
+        "fieldDomain": "Domaine",
+        "fieldLevel": "Niveau",
+        "fieldGoal": "Objectif",
+        "fieldAvailability": "Disponibilité / sem.",
+        "fieldLearning": "Façon d'apprendre",
+        "fieldMentoring": "Mentorat",
+        "fieldThreeMonthGoal": "Objectif à 3 mois",
+        "save": "Enregistrer",
+        "saving": "Enregistrement…",
+        "reset": "Réinitialiser",
+        "success": "Profil mis à jour.",
+        "dirtyNote": "Modifications non enregistrées.",
+        "genericError": "Erreur lors de la mise à jour.",
+        "networkError": "Erreur réseau. Vérifie ta connexion.",
+        "quotaTitle": "Modifications avancées : {used}/{limit} sur 30 j",
+        "quotaRemaining": "{count} modification(s) restante(s).",
+        "quotaExhausted": "Quota atteint. Prochaine modification possible le {date}.",
+        "previewTitle": "Aperçu en direct",
+        "previewUnconfirmed": "Aperçu — non enregistré",
+        "orientationTitle": "Prochaine étape",
+        "orientationEmpty": "Complète domaine + niveau + objectif pour débloquer l'orientation."
       }
     },
     "profileComplet": {

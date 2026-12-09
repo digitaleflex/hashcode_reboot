@@ -39,6 +39,8 @@
     "test:recommendation-presentation": "tsx --test tests/recommendation-presentation.test.ts",
     "test:orientation-catalogue": "tsx --test tests/orientation-catalogue.test.ts",
     "test:anti-abuse": "tsx --test tests/anti-abuse.test.ts",
+    "test:profile-edit": "tsx --test tests/profile-edit-quota.test.ts tests/profile-edit-validation.test.ts tests/profile-edit-recompute.test.ts",
+    "test:e2e:profile-edit": "playwright test tests/e2e/profile-edit.spec.ts",
     "test:acquisition-state": "tsx --test tests/acquisition-state.test.ts",
     "test:session-readers": "node --test tests/session-readers.test.cjs",
     "test:retention": "tsx --test tests/retention.test.ts",
