@@ -140,10 +140,8 @@ export async function POST(req: NextRequest) {
             where: { id: { in: ids }, profileStatus: "APPROVED", approvedAt: null },
             data: { approvedAt: new Date() },
           });
-          // Crédit de parrainage (best-effort, en arrière-plan).
-          for (const mid of ids) {
-            void creditReferralPoints(mid);
-          }
+          // Crédit de parrainage (best-effort interne, await global).
+          await Promise.allSettled(ids.map((mid) => creditReferralPoints(mid)));
         }
         if (action === "invite") {
           // Ne pas écraser ACCEPTED/REFUSED/BOUNCED/EXPIRED : seuls les

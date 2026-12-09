@@ -133,7 +133,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (updated.profileStatus === "APPROVED") {
-      void creditReferralPoints(member.id);
+      await creditReferralPoints(member.id);
     }
     void audit("member.profile-completed", "member", member.id, {
       profileStatus: updated.profileStatus,
