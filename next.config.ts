@@ -9,6 +9,14 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
  * Security headers applied to all responses.
  * Protects against XSS, clickjacking, MIME sniffing, and information leakage.
  */
+const isDev = process.env.NODE_ENV !== "production";
+const SCRIPT_SRC = [
+  "script-src 'self' 'unsafe-inline' https://vercel.live https://static.cloudflareinsights.com",
+  // React DEV a besoin d'eval() (reconstruction des callstacks) : la CSP de
+  // prod le bloquerait et Next affiche un overlay d'erreur qui casse le dev
+  // local. Restreint au dev — jamais en production.
+  ...(isDev ? ["'unsafe-eval'"] : []),
+].join(" ");
 const SECURITY_HEADERS = [
   // Content Security Policy: restrictive baseline, allow common sources.
   // 'unsafe-inline' is required by Next.js Turbopack for inline scripts/styles.
@@ -17,7 +25,7 @@ const SECURITY_HEADERS = [
     value: [
       "default-src 'self'",
       // static.cloudflareinsights.com : beacon RUM injecté par Cloudflare (proxy).
-      "script-src 'self' 'unsafe-inline' https://vercel.live https://static.cloudflareinsights.com",
+      SCRIPT_SRC,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
