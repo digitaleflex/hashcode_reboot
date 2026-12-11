@@ -46,6 +46,7 @@
     "test:retention": "tsx --test tests/retention.test.ts",
     "test:missions-engine": "tsx --test tests/missions-engine.test.ts",
     "test:admin-roles": "tsx --test tests/admin-roles.test.ts",
+    "test:referral": "tsx --test tests/referral-badges.test.ts tests/referral-rules.test.ts tests/referral-capture.test.ts tests/referral-wiring.test.ts",
     "test:admin-dates": "tsx --test tests/admin-dates.test.ts",
     "test:segments": "tsx --test tests/segments.test.ts",
     "test:lead-quality": "tsx --test tests/lead-quality.test.ts",
