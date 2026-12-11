@@ -1,47 +1,40 @@
 # Politique de Branches — hashcode_reboot
 
+## État au 11 décembre 2026
+
+- **`main`** est la branche de production **et** d'intégration réelle.
+- **`development` est gelée** (arbitrage C1 : `Qualification` conservée,
+  `ProfileSnapshot` écarté). Aucun nouveau travail n'y est intégré.
+- Toute réactivation de `development` exige une décision écrite explicite
+  (portée, plan de synchronisation avec `main`, date).
+
 ## Règles
 
 | Branche | Rôle | Deploy | Force-push |
 |---------|------|--------|------------|
-| `main` | Production (Vercel) | Auto-deploy | ❌ INTERDIT |
-| `development` | Intégration / recette | Préview | ❌ INTERDIT |
-| `feature/*` | Fonctionnalités isolées | — | ❌ INTERDIT |
+| `main` | Production + intégration | Auto-deploy | ❌ INTERDIT |
+| `development` | Gelée / archive | — | ❌ INTERDIT |
+| `feature/*`, `fix/*`, `docs/*` | Travaux isolés, courte durée | — | ❌ INTERDIT |
 
 ## Workflow
 
-1. **Feature branch** : `git checkout -b feature/xxx development`
+1. **Branche courte** : `git checkout -b fix/xxx origin/main`
 2. **Travail** : commits réguliers, `npm run validate` avant chaque commit
-3. **PR** : ouvrir vers `development` (pas `main`)
+3. **PR** : ouvrir vers `main` (jamais vers `development`)
 4. **Merge** : squash ou merge commit, jamais force-push
-5. **Sync** : `git merge main` dans `development` avant de créer une nouvelle feature branch
-
-## Règle d'or : Already up to date
-
-Avant de créer une nouvelle branche, **TOUJOURS** exécuter :
-
-```bash
-git checkout development
-git fetch origin
-git merge origin/main
-# → "Already up to date." = OK
-# → Sinon = résoudre avant de continuer
-```
-
-Cela évite les branches créées sur un `main` périmé, source de conflits.
+5. **Nettoyage** : supprimer la branche après fusion
 
 ## Temps de vie des branches
 
 | Type | Durée max | Action |
 |------|-----------|--------|
-| `feature/*` | 5 jours | Merge dans `development` |
-| `hotfix/*` | 24h | Merge dans `main` + `development` |
-| `chore/*` | 3 jours | Merge dans `development` |
+| `feature/*` | 5 jours | Merge dans `main` |
+| `hotfix/*` | 24h | Merge dans `main` |
+| `fix/*`, `docs/*`, `chore/*` | 3 jours | Merge dans `main` |
 
 ## Merge strategy
 
-- **Feature → development** : Squash and merge (commit log propre)
-- **development → main** : Merge commit (historique complet préservé)
+- **Feature → main** : Squash and merge (commit log propre)
 - **JAMAIS** : Rebase sur `main` (évite de réécrire l'historique partagé)
 
 ## Conflits
@@ -50,6 +43,11 @@ Cela évite les branches créées sur un `main` périmé, source de conflits.
 2. Toujours compiler (`npm run validate`) après résolution
 3. Si le conflit est complexe → ouvrir une PR de discussion
 
+## Protection des branches
+
+Voir l'issue #293 : PR obligatoire sur `main`, checks CI requis, force-push et
+suppression bloqués, résolution des conversations exigée.
+
 ---
 
-*Dernière mise à jour : 2026-09-18*
+*Dernière mise à jour : 2026-12-11*
