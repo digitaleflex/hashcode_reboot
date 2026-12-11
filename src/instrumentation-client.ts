@@ -16,9 +16,6 @@ Sentry.init({
   replaysSessionSampleRate: 0.1,
   replaysOnErrorSampleRate: 1.0,
 
-  // Enable Sentry Logs
-  enableLogs: true,
-
   // Filter out noise
   ignoreErrors: [
     // Browser extensions
