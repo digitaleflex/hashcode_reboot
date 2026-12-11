@@ -436,9 +436,11 @@ describe("qualification acquisition (#211) — persistance et branchement", () =
   test("schéma : 3 colonnes NULLABLE sur Qualification", () => {
     const model = SCHEMA.match(/model Qualification \{([\s\S]*?)\n\}/);
     assert.ok(model, "model Qualification introuvable");
-    assert.ok(model[1].includes("qualificationScore Float?"));
-    assert.ok(model[1].includes("status String?"));
-    assert.ok(model[1].includes("ruleVersion String?"));
+    // `prisma format` aligne les types (espaces multiples) : matcher en
+    // tolérant aux espaces plutôt qu'au littéral mono-espace.
+    assert.match(model[1], /qualificationScore\s+Float\?/);
+    assert.match(model[1], /status\s+String\?/);
+    assert.match(model[1], /ruleVersion\s+String\?/);
   });
 
   test("POST /api/members : qualifyLead dans le allSettled best-effort", () => {

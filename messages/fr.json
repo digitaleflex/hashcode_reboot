@@ -1729,7 +1729,8 @@
         },
         "empty": {
           "title": "Aucun événement à venir pour le moment.",
-          "description": "Les prochaines sessions seront bientôt annoncées."
+          "description": "Les prochaines sessions seront bientôt annoncées.",
+          "cta": "Voir tout l'agenda"
         },
         "openLinkTitle": "Ouvrir le lien",
         "status": {
@@ -1790,7 +1791,9 @@
           "settings": "Paramètres",
           "whatsapp": "WhatsApp",
           "logout": "Déconnexion",
-          "mentoring": "Mentorat"
+          "mentoring": "Mentorat",
+          "referral": "Parrainage",
+          "rewards": "Récompenses"
         },
         "sidebar": {
           "openAria": "Ouvrir le menu",
@@ -2231,6 +2234,31 @@
         "saveButton": "Enregistrer",
         "genericError": "Erreur lors de la mise à jour.",
         "networkError": "Erreur réseau. Vérifie ta connexion."
+      },
+      "advanced": {
+        "title": "Profil avancé",
+        "description": "Domaine, niveau, objectif… prévisualise avant d'enregistrer.",
+        "fieldDomain": "Domaine",
+        "fieldLevel": "Niveau",
+        "fieldGoal": "Objectif",
+        "fieldAvailability": "Disponibilité / sem.",
+        "fieldLearning": "Façon d'apprendre",
+        "fieldMentoring": "Mentorat",
+        "fieldThreeMonthGoal": "Objectif à 3 mois",
+        "save": "Enregistrer",
+        "saving": "Enregistrement…",
+        "reset": "Réinitialiser",
+        "success": "Profil mis à jour.",
+        "dirtyNote": "Modifications non enregistrées.",
+        "genericError": "Erreur lors de la mise à jour.",
+        "networkError": "Erreur réseau. Vérifie ta connexion.",
+        "quotaTitle": "Modifications avancées : {used}/{limit} sur 30 j",
+        "quotaRemaining": "{count} modification(s) restante(s).",
+        "quotaExhausted": "Quota atteint. Prochaine modification possible le {date}.",
+        "previewTitle": "Aperçu en direct",
+        "previewUnconfirmed": "Aperçu — non enregistré",
+        "orientationTitle": "Prochaine étape",
+        "orientationEmpty": "Complète domaine + niveau + objectif pour débloquer l'orientation."
       }
     },
     "profileComplet": {
@@ -4022,8 +4050,8 @@
   },
   "legalPending": {
     "metaTitleSuffix": " — HASHCODE REBOOT",
-    "metaDescription": "Ce document juridique n'est pas encore publié. Aucun texte n'est affiché à cette adresse.",
-    "badge": "Document en cours de rédaction",
+    "metaDescription": "Documents juridiques de HASHCODE REBOOT (EFLEX) : mentions légales, conditions d'utilisation, confidentialité, cookies.",
+    "badge": "Document officiel",
     "heading": "Ce document n'est pas encore publié.",
     "body": "Cette page ne contient pas encore de document. Elle est volontairement vide plutôt que remplie d'un texte qui ne correspondrait pas à la réalité de l'organisation.",
     "contactLead": "Pour toute question sur ce sujet, écris-nous à",

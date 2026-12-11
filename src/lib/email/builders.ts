@@ -1351,6 +1351,11 @@ export interface AdminInvitationEmailInput {
 }
 
 /**
+ * @deprecated Ancien flux admin nominatif (AdminUser + /admin/setup).
+ * Aucun appelant : les accès se font via `Member.adminRole`
+ * (POST /api/admin/invite). Conservé pour écouler le stock existant,
+ * à supprimer avec la migration Prisma (drop `AdminInvitation`).
+ *
  * Email d'invitation d'un compte admin (espace /admin).
  * Le lien porte un jeton à usage unique (7 jours) vers /admin/setup.
  */
@@ -1518,4 +1523,74 @@ export async function sendAdminVerificationEmail({
     inner,
   );
   return sendEmail({ to, subject, html, text, category: "notification" });
+}
+
+/* ── Parrainage : points gagnés ─────────────────────────────────────────── */
+
+export interface ReferralRewardEmailInput {
+  to: string;
+  firstName: string;
+  points: number;
+  balance: number;
+  rewardsUrl: string;
+}
+
+export async function sendReferralRewardEmail({
+  to,
+  firstName,
+  points,
+  balance,
+  rewardsUrl,
+}: ReferralRewardEmailInput): Promise<SendEmailResult> {
+  const name = firstName.trim() || "toi";
+  const safeName = escapeHtml(name);
+  const safeUrl = escapeHtml(rewardsUrl.trim());
+  const subject = `+${points} points de parrainage — merci ${name} !`;
+  const text = [
+    `Bonjour ${name},`,
+    "",
+    `Bonne nouvelle : un filleul que tu as parrainé vient d'être validé.`,
+    `Tu gagnes ${points} points ! Ton solde total est de ${balance} points.`,
+    "",
+    "Échange-les contre des ressources, formations ou séances de mentorat :",
+    rewardsUrl,
+    "",
+    "Continue à partager ton lien de parrainage pour gagner plus de points.",
+    "",
+    "L'équipe HASHCODE",
+  ].join("\n");
+  const inner = [
+    `<tr><td style="padding:24px 32px 28px 32px;background-color:#141414;">`,
+    monoLabel("PARRAINAGE VALIDÉ"),
+    `<h1 style="margin:0 0 12px 0;font-family:${MAIL_FONT};font-size:24px;line-height:1.25;font-weight:800;color:#F8FAFC;">+${points} points, ${safeName} !</h1>`,
+    `<p style="margin:0 0 16px 0;font-family:${MAIL_FONT};font-size:15px;line-height:1.65;color:#F8FAFC;">Un filleul que tu as parrainé vient d'être validé. Ton solde total est de <strong style="color:#C5F441;">${balance} points</strong>.</p>`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 16px 0;">`,
+    `<tr><td align="center" style="padding:0;">`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">`,
+    `<tr><td align="center" bgcolor="#C5F441" style="background-color:#C5F441;border-radius:8px;padding:14px 32px;">`,
+    `<a href="${safeUrl}" target="_blank" rel="noopener" style="font-family:${MAIL_FONT};font-size:16px;font-weight:800;color:#0A0A0A;text-decoration:none;display:inline-block;">Voir les récompenses</a>`,
+    `</td></tr>`,
+    `</table>`,
+    `</td></tr>`,
+    `</table>`,
+    `<p style="margin:0;font-family:${MAIL_FONT};font-size:13px;line-height:1.6;color:#94A3B8;text-align:center;">Continue à partager ton lien de parrainage pour gagner plus de points.</p>`,
+    `</td></tr>`,
+  ].join("");
+  const html = emailShell(
+    "Tu as gagné des points de parrainage.",
+    inner,
+  );
+  const active = await resolveActiveTemplate("referral_reward", {
+    firstName: name,
+    points: String(points),
+    balance: String(balance),
+    rewardsUrl: rewardsUrl.trim(),
+  });
+  return sendEmail({
+    to,
+    subject: active?.subject ?? subject,
+    html: active?.html ?? html,
+    text: active?.text ?? text,
+    category: "marketing",
+  });
 }

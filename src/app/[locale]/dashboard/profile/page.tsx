@@ -8,11 +8,16 @@ import { ProfileSummary } from "../_components/ProfileSummary";
 import { StatusCard } from "../_components/StatusCard";
 import { GoalEditor } from "./_components/GoalEditor";
 import { ShareProfile } from "./_components/ShareProfile";
+import { AdvancedProfileSection } from "./_components/AdvancedProfileSection";
+import {
+  PROFILE_EDIT_LIMIT,
+  PROFILE_EDIT_WINDOW_MS,
+} from "@/lib/account-profile-edit";
 
 export const dynamic = "force-dynamic";
 
 /**
- * /dashboard/profile — vitrine membre + objectif éditable + partage public.
+ * /dashboard/profile — vitrine membre + objectif éditable + profil avancé + partage public.
  */
 export default async function DashboardProfilePage() {
   const t = await getTranslations("dashboard.profile");
@@ -25,6 +30,39 @@ export default async function DashboardProfilePage() {
   if (!member || member.deletedAt) redirect("/login?next=/dashboard/profile");
 
   const data = buildAccountData(member);
+
+  const parseArr = (s: string | null): string[] => {
+    try {
+      const v = JSON.parse(s ?? "[]");
+      return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+
+  // Quota Tier2 : 3x / 30j glissants.
+  let used = 0;
+  let nextAllowedAt: string | null = null;
+  try {
+    const since = new Date(Date.now() - PROFILE_EDIT_WINDOW_MS);
+    const recent = await (db as unknown as {
+      profileEditLog: {
+        findMany: (a: unknown) => Promise<{ createdAt: Date }[]>;
+      };
+    }).profileEditLog.findMany({
+      where: { memberId: member.id, createdAt: { gte: since } },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true },
+    });
+    used = recent.length;
+    if (used >= PROFILE_EDIT_LIMIT && recent.length > 0) {
+      nextAllowedAt = new Date(
+        recent[0].createdAt.getTime() + PROFILE_EDIT_WINDOW_MS,
+      ).toISOString();
+    }
+  } catch {
+    used = 0;
+  }
 
   return (
     <div className="mx-auto max-w-7xl w-full px-5 sm:px-8 lg:px-12 py-8 lg:py-10">
@@ -54,6 +92,28 @@ export default async function DashboardProfilePage() {
             </h2>
             <GoalEditor initialGoal={data.member.threeMonthGoal} />
           </section>
+          <AdvancedProfileSection
+            firstName={member.firstName}
+            country={member.country}
+            initial={{
+              primaryDomain: member.primaryDomain ?? "",
+              level: member.level ?? "",
+              goal: member.goal ?? "",
+              goalSituation: member.goalSituation ?? "",
+              goalProjectStage: member.goalProjectStage ?? "",
+              availability: member.availability ?? "",
+              availabilityTimes: member.availabilityTimes ?? "",
+              learningStyle: member.learningStyle ?? "",
+              mentoringInterest: member.mentoringInterest ?? "",
+              mentoringMaybeReason: member.mentoringMaybeReason ?? "",
+              mentoringTypes: parseArr(member.mentoringTypes),
+              mentoringFrequency: member.mentoringFrequency ?? "",
+              mentoringDomain: member.mentoringDomain ?? "",
+              budgetRange: member.budgetRange ?? "",
+              threeMonthGoal: member.threeMonthGoal ?? "",
+            }}
+            quota={{ used, limit: PROFILE_EDIT_LIMIT, nextAllowedAt }}
+          />
         </div>
         <aside className="lg:col-span-4 space-y-6">
           <section className="rounded-xl border border-border/60 bg-card p-5 sm:p-6">

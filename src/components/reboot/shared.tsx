@@ -78,10 +78,19 @@ export function CtaArrow({ className }: { className?: string }) {
 export function MonoLabel({
   children,
   className,
+  htmlFor,
 }: {
   children: React.ReactNode;
   className?: string;
+  htmlFor?: string;
 }) {
+  if (htmlFor) {
+    return (
+      <label htmlFor={htmlFor} className={cn("mono-label", className)}>
+        {children}
+      </label>
+    );
+  }
   return <span className={cn("mono-label", className)}>{children}</span>;
 }
 

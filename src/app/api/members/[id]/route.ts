@@ -11,6 +11,7 @@ import { getLatestAcquisitionQualification } from "@/lib/qualification";
 import { audit } from "@/lib/admin-audit";
 import { sendStatusChangeEmail, type StatusChangeType } from "@/lib/email/builders";
 import { addToBlacklist } from "@/lib/blacklist";
+import { creditReferralPoints } from "@/lib/referral";
 import { blockIfTesting } from "@/lib/test-guard";
 import {
   AppError,
@@ -279,6 +280,12 @@ export async function PATCH(
     }
 
     const updated = await db.member.update({ where: { id }, data });
+
+    // Parrainage : toute promotion APPROVED (y compris via l'édition admin)
+    // doit valider le lien éventuel. Idempotent côté creditReferralPoints.
+    if (statusTransition?.to === "APPROVED") {
+      await creditReferralPoints(id);
+    }
 
     // Notification email si le statut a changé vers un statut "terminal"
     // (APPROVED / WAITLIST / REJECTED). On n'envoie pas pour PENDING car

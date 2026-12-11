@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { LayoutDashboard, Users, Activity, FileJson, Settings, Shield, ShieldBan, Calendar, Mail, Megaphone, ChevronLeft, ChevronRight, Command, FileText, BookOpen, GraduationCap, Flag } from "lucide-react";
+import { LayoutDashboard, Users, Activity, FileJson, Settings, Shield, ShieldBan, Calendar, Mail, Megaphone, ChevronLeft, ChevronRight, Command, FileText, BookOpen, GraduationCap, Flag, Gift } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePathname } from "next/navigation";
 
@@ -15,6 +15,7 @@ const ITEMS = [
   { path: "/admin/mentoring", id: "section-mentoring", label: "Mentorat", icon: GraduationCap },
   { path: "/admin/invitations", id: "section-invitations", label: "Invitations", icon: Mail },
   { path: "/admin/marketing", id: "section-marketing", label: "Marketing", icon: Megaphone },
+  { path: "/admin/rewards", id: "section-rewards", label: "Récompenses", icon: Gift },
   { path: "/admin/email-deliverability", id: "section-email-deliverability", label: "Suivi délivrabilité", icon: Mail },
   { path: "/admin/events", id: "section-events", label: "Événements", icon: Calendar },
   { path: "/admin/email-templates", id: "section-email-templates", label: "Templates email", icon: FileText },

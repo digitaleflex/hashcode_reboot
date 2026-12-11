@@ -109,10 +109,11 @@ model Member {
   approvedAt       DateTime? // quand le profil a été validé
   joinedAt         DateTime? // quand le membre a rejoint la communauté
 
-  sessions  MemberSession[]
-  rsvps     EventRsvp[]
-  emailLogs MemberEmailLog[]
-  notes     MemberNote[]
+  sessions        MemberSession[]
+  rsvps           EventRsvp[]
+  emailLogs       MemberEmailLog[]
+  notes           MemberNote[]
+  profileEditLogs ProfileEditLog[]
 
   // Ateliers (domaine pédagogique — cf. docs/ateliers/)
   workshopSubmissions  WorkshopSubmission[]
@@ -513,6 +514,22 @@ model MemberNote {
   @@index([memberId])
   @@index([memberId, createdAt])
   @@index([createdAt])
+}
+
+/// Historique des éditions Tier2 du profil membre (quota 3x/30j glissants).
+/// Append-only : une ligne par PATCH contenant ≥1 champ Tier2 accepté.
+/// Jamais d'update/delete applicatif.
+model ProfileEditLog {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  memberId String
+  member   Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  /// Noms des champs Tier2 effectivement appliqués, ex ["level","goal"].
+  fields Json
+
+  @@index([memberId, createdAt])
 }
 
 /// Partial profiling drafts saved on abandon — enables relance emails

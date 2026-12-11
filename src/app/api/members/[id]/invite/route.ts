@@ -86,7 +86,7 @@ export async function POST(
     ]);
 
     if (member.profileStatus !== "APPROVED") {
-      void creditReferralPoints(id);
+      await creditReferralPoints(id);
     }
     // #212 : recu d'audit SANS PII (ni email, ni nom). La cle
     // d'idempotence handoff (memberId + approvedAt) permet de dedupliquer

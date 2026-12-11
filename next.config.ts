@@ -9,6 +9,14 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
  * Security headers applied to all responses.
  * Protects against XSS, clickjacking, MIME sniffing, and information leakage.
  */
+const isDev = process.env.NODE_ENV !== "production";
+const SCRIPT_SRC = [
+  "script-src 'self' 'unsafe-inline' https://vercel.live https://static.cloudflareinsights.com",
+  // React DEV a besoin d'eval() (reconstruction des callstacks) : la CSP de
+  // prod le bloquerait et Next affiche un overlay d'erreur qui casse le dev
+  // local. Restreint au dev — jamais en production.
+  ...(isDev ? ["'unsafe-eval'"] : []),
+].join(" ");
 const SECURITY_HEADERS = [
   // Content Security Policy: restrictive baseline, allow common sources.
   // 'unsafe-inline' is required by Next.js Turbopack for inline scripts/styles.
@@ -16,7 +24,8 @@ const SECURITY_HEADERS = [
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' https://vercel.live",
+      // static.cloudflareinsights.com : beacon RUM injecté par Cloudflare (proxy).
+      SCRIPT_SRC,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
@@ -41,7 +50,9 @@ const SECURITY_HEADERS = [
   // Restrict powerful APIs.
   {
     key: "Permissions-Policy",
-    value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+    // interest-cohort (FLoC) retiré : fonctionnalité dépréciée, Chrome loggue
+    // "Unrecognized feature" dans la console.
+    value: "camera=(), microphone=(), geolocation=()",
   },
   // HSTS (only meaningful over HTTPS; safe to set always).
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },

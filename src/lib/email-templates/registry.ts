@@ -178,6 +178,19 @@ export const TEMPLATE_REGISTRY: readonly TemplateDefinition[] = [
       V("challengeUrl", "Lien des ateliers", `${SEED_BASE}/zzchallenge`, "https://joinhashcode.com/dashboard/ateliers", "url"),
     ],
   },
+  {
+    key: "referral_reward",
+    name: "Points de parrainage gagnés",
+    category: "marketing",
+    description: "Envoyé au parrain quand un filleul est validé et que des points sont crédités.",
+    source: "sendReferralRewardEmail",
+    variables: [
+      FIRST_NAME,
+      V("points", "Points gagnés", "ZzPointsZz", "100"),
+      V("balance", "Solde total", "ZzBalanceZz", "300"),
+      V("rewardsUrl", "Lien des récompenses", `${SEED_BASE}/zzrewards`, "https://joinhashcode.com/dashboard/rewards", "url"),
+    ],
+  },
 
   // ── Verrouillés : liens et secrets d'authentification ───────────────────
   {

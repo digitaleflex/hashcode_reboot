@@ -80,53 +80,58 @@ async function answerStep(page: Page, mail: string): Promise<"advanced" | "revie
     } catch {}
   }
   // Pays : ouvrir, taper « Bénin », valider par Entrée (raccourci intégré au
-  // composant : Enter = premier résultat), puis s'assurer que le popover se
-  // ferme. On évite le clic sur le bouton d'option, qui ne fermait pas le
-  // popover de manière fiable (course React).
+  // composant : Enter = premier résultat), puis vérifier la sélection sur le
+  // déclencheur. Règle d'or : NE JAMAIS cliquer le déclencheur quand la
+  // valeur est déjà sélectionnée — un popover Radix en cours de fermeture
+  // garde `role="dialog"` le temps de l'animation, et un clic toggle à ce
+  // moment-là le ROUVRE (cause du « funnel bloqué à l'étape 2 » en CI).
   const paysBtn = page.getByRole("button", { name: /sélectionne ton pays/i });
   if ((await paysBtn.count()) > 0) {
-    for (let attempt = 0; attempt < 8; attempt++) {
+    const isBenin = async () =>
+      (((await paysBtn.first().textContent()) || "").includes("Bénin"));
+    for (let attempt = 0; attempt < 4 && !(await isBenin()); attempt++) {
       try {
         // Ouvrir si fermé.
         if ((await page.getByRole("dialog").count()) === 0) {
           await paysBtn.first().click({ timeout: 5000 });
-          await page.waitForTimeout(300);
+          await page.waitForTimeout(400);
         }
-        const search = page.getByRole("textbox", { name: /rechercher un pays/i });
-        // Fallback : premier textbox visible dans le popover si le name ne matche pas.
-        const input = (await search.count()) > 0
-          ? search.first()
-          : page.locator('[role="dialog"] input, [data-radix-popper-content-wrapper] input').first();
-        if ((await input.count()) > 0) {
-          await input.fill("Bénin");
-          await page.waitForTimeout(300);
-          await input.press("Enter");
-          await page.waitForTimeout(500);
+        // Stratégie 1 (déterministe) : cliquer l'option Bénin dans la liste.
+        // Pas de saisie dans la recherche : taper + Entrée dépend du focus
+        // et laisse le popover dans des états intermédiaires fragiles.
+        const optionInDialog = page.getByRole("dialog").getByRole("button", { name: /Bénin/ });
+        if ((await optionInDialog.count()) > 0) {
+          await optionInDialog.first().scrollIntoViewIfNeeded().catch(() => {});
+          await optionInDialog.first().click({ timeout: 3000 }).catch(() => {});
+          await page.waitForTimeout(400);
+        } else {
+          // Stratégie 2 (repli) : recherche + Entrée (raccourci intégré).
+          const search = page.getByRole("textbox", { name: /rechercher un pays/i });
+          const input = (await search.count()) > 0
+            ? search.first()
+            : page.locator('[role="dialog"] input, [data-radix-popper-content-wrapper] input').first();
+          if ((await input.count()) > 0) {
+            await input.fill("Bénin");
+            await page.waitForTimeout(300);
+            await input.press("Enter");
+            await page.waitForTimeout(500);
+          }
         }
-        // Fermeture forcée : Escape, puis clic sur le déclencheur (toggle), puis
-        // clic hors du popover.
-        for (let k = 0; k < 3 && (await page.getByRole("dialog").count()) > 0; k++) {
-          await page.keyboard.press("Escape").catch(() => {});
-          await page.waitForTimeout(200);
+        // Laisser l'animation de fermeture se terminer (borné, sans clic :
+        // cliquer le déclencheur ici le ROUVRIRAIT).
+        for (let k = 0; k < 20 && (await page.getByRole("dialog").count()) > 0; k++) {
+          await page.waitForTimeout(100);
         }
-        if ((await page.getByRole("dialog").count()) > 0) {
-          await paysBtn.first().click({ timeout: 3000 }).catch(() => {});
-          await page.waitForTimeout(300);
-        }
-        if ((await page.getByRole("dialog").count()) === 0) break;
       } catch {}
     }
   }
-  // Popover pays resté ouvert = overlay qui intercepte « Continuer »
-  // (état observé en CI : bouton [expanded] + « funnel bloqué à l'étape 2 »).
-  if ((await page.getByRole("dialog").count()) > 0) {
-    await page.keyboard.press("Escape").catch(() => {});
-    await page.waitForTimeout(200);
-  }
-  // Textes (jamais la recherche pays).
+  // Textes (jamais la recherche pays, jamais dans un popover — une saisie
+  // dans la recherche filtrerait la liste et casserait la sélection).
   for (const b of await page.getByRole("textbox").all()) {
     try {
       if (!(await b.isVisible()) || (await b.inputValue()) !== "") continue;
+      const inDialog = await b.evaluate((el) => !!el.closest('[role="dialog"]')).catch(() => false);
+      if (inDialog) continue;
       const hint = (
         ((await b.getAttribute("placeholder")) || "") +
         " " +
@@ -146,31 +151,39 @@ async function answerStep(page: Page, mail: string): Promise<"advanced" | "revie
   }
   // Laisser React flusher l'état committé par .fill() avant de cliquer.
   await page.waitForTimeout(500);
+  // Un popover en cours de fermeture garde `role="dialog"` et peut
+  // intercepter le clic : attendre sa disparition (borné, SANS cliquer le
+  // déclencheur — ce serait un toggle qui le rouvrirait). Escape seul.
+  for (let i = 0; i < 20 && (await page.getByRole("dialog").count()) > 0; i++) {
+    await page.waitForTimeout(100);
+  }
+  for (let i = 0; i < 5 && (await page.getByRole("dialog").count()) > 0; i++) {
+    await page.keyboard.press("Escape").catch(() => {});
+    await page.waitForTimeout(200);
+  }
   const cont = page.getByRole("button", { name: "Continuer" });
   const hasCont = (await cont.count()) > 0;
-  // Choix unique SANS Continuer : la sélection fait avancer — cliquer avec
-  // vérification (sinon "stuck" honnête au lieu de tourner).
-  const digitBtns: string[] = [];
-  for (const b of await page.getByRole("button").all()) {
-    try {
-      const t = ((await b.textContent()) || "").trim();
-      if (!(await b.isVisible()) || SKIP_BTNS.test(t)) continue;
-      if (/^[1-9][\s\S]/.test(t)) digitBtns.push(t);
-    } catch {}
-  }
-  if (digitBtns.length > 0 && !hasCont) {
+  // Écrans à sélection immédiate (single-choice : pas de Continuer) :
+  // cliquer une option fait avancer. On clique puis on VÉRIFIE l'avancement
+  // (les options n'ont plus de préfixe chiffre détectable depuis la refonte
+  // — l'ancienne détection `^[1-9]` est morte et la boucle « chips »
+  // ci-dessous avançait sans le voir, d'où « bloqué » systématique).
+  if (!hasCont) {
     const before = await questionOf(page);
     for (let attempt = 0; attempt < 3; attempt++) {
+      let clicked = false;
       for (const b of await page.getByRole("button").all()) {
         try {
           const t = ((await b.textContent()) || "").trim();
           if (!(await b.isVisible()) || SKIP_BTNS.test(t)) continue;
-          if (/^[1-9][\s\S]/.test(t)) {
-            await b.click({ timeout: 4000 });
-            break;
-          }
+          const hasPopup = await b.getAttribute("aria-haspopup").catch(() => null);
+          if (hasPopup) continue;
+          await b.click({ timeout: 4000 });
+          clicked = true;
+          break;
         } catch {}
       }
+      if (!clicked) break;
       await page.keyboard.press("1").catch(() => {});
       await page.waitForTimeout(600);
       if ((await questionOf(page)) !== before) return "advanced";
@@ -184,6 +197,11 @@ async function answerStep(page: Page, mail: string): Promise<"advanced" | "revie
     try {
       const t = ((await b.textContent()) || "").trim();
       if (!(await b.isVisible()) || SKIP_BTNS.test(t) || /^[1-9][\s\S]/.test(t)) continue;
+      // Jamais les déclencheurs de popover (ex. le sélecteur de pays UNE FOIS
+      // la valeur choisie : son libellé ne matche plus SKIP_BTNS et un clic
+      // le ROUVRIRAIT, recouvrant « Continuer » → « bloqué à l'étape 2 »).
+      const hasPopup = await b.getAttribute("aria-haspopup").catch(() => null);
+      if (hasPopup) continue;
       await b.click();
       chips++;
       await page.waitForTimeout(250);
@@ -440,6 +458,18 @@ test.describe("funnel acquisition → conversion", () => {
         return r;
       })
       .catch(() => null);
+    // L'observation du chargement démarre AVANT la boucle (elle déclenche le
+    // POST) et résout dès l'apparition du texte : affirmer après `posted`
+    // serait une course (l'écran a déjà basculé sur le résultat à la réponse).
+    // On attend les TEXTE RÉELS du parcours de soumission
+    // (messages `profiling.submitting.*`) — pas ceux de FinalizingState
+    // (« On finalise ton profil… »), qui est un autre écran : celui de
+    // l'étape de relecture, pas celui qui suit le POST.
+    const loadingSeenPromise = page
+      .getByText(/enregistre ton profil|vérifications automatiques/i)
+      .first()
+      .waitFor({ timeout: 60000 })
+      .then(() => true, () => false);
     for (let round = 0; round < 20 && !posted; round++) {
       const f = page.getByRole("button", { name: "Finaliser mon profil" });
       if ((await f.count()) > 0) {
@@ -453,18 +483,9 @@ test.describe("funnel acquisition → conversion", () => {
       }
       await page.waitForTimeout(900);
     }
-    // POST retardé de 2,5 s par la route : l'écran de chargement est
-    // observable. On attend les TEXTE RÉELS du parcours de soumission
-    // (messages `profiling.submitting.*`) — pas ceux de FinalizingState
-    // (« On finalise ton profil… »), qui est un autre écran : celui de
-    // l'étape de relecture, pas celui qui suit le POST.
-    await expect(
-      page.locator("body"),
-    ).toContainText(/enregistre ton profil|vérifications automatiques/i, {
-      timeout: 20000,
-    });
     const resp = await postPromise;
     expect(resp).toBeTruthy();
+    expect(await loadingSeenPromise).toBe(true);
     await page.unroute("**/api/members");
     await page.waitForTimeout(500);
     const res = await axeClean(page, "resultat");

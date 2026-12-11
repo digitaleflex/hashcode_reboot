@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { rateLimit, rateKey } from "@/lib/rate-limit";
 import { getSession } from "@/lib/account-auth";
 import { db } from "@/lib/db";
@@ -13,48 +12,38 @@ import {
   errorToResponse,
   parseJsonBody,
 } from "@/lib/errors";
+import {
+  TIER1_KEYS,
+  TIER2_KEYS,
+  accountProfileUpdateSchema,
+  normalizeTier2,
+  toPrismaTier2,
+  getQuotaStatus,
+  PROFILE_EDIT_WINDOW_MS,
+  PROFILE_EDIT_LIMIT,
+  type Tier2Key,
+} from "@/lib/account-profile-edit";
+import { memberToAnswers } from "@/lib/profiling/validate";
+import { generateProfile } from "@/lib/profiling/engine";
+import { orientationEngine } from "@/lib/orientation/engine";
+import { toQualificationData } from "@/lib/qualification";
+import { audit } from "@/lib/admin-audit";
 
 export const runtime = "nodejs";
 
 /**
  * PATCH /api/account/profile
  *
- * Permet au membre connecté de modifier ses infos :
- *   - lastName (max 60)
- *   - phone (format WhatsApp international)
- *   - city (max 80)
- *   - gender (male/female/other/prefer_not_say, null = non précisé)
- *   - threeMonthGoal (min 4, max 280)
+ * Tier1 (libre) : lastName, phone, city, gender, threeMonthGoal.
+ * Tier2 (quoté 3x/30j glissants) : primaryDomain, level, goal,
+ *   goalSituation, goalProjectStage, availability, availabilityTimes,
+ *   learningStyle, mentoringInterest, mentoringMaybeReason, mentoringTypes,
+ *   mentoringFrequency, mentoringDomain, budgetRange.
+ * Recalcule profileArchetype/tags + Qualification append-only si Tier2.
  *
- * Email volontairement NON modifiable (nécessite un flow de vérification
- * séparé, hors scope).
- *
- * Anti-abus : 10 PATCH / IP / 10 min.
+ * Email/firstName/country volontairement NON modifiables (.strict() → 422).
+ * Anti-abus : 10 PATCH / IP / 10 min (inchangé) + quota métier Tier2.
  */
-const updateSchema = z.object({
-  lastName: z.string().trim().max(60).optional(),
-  phone: z
-    .string()
-    .trim()
-    .max(40)
-    .regex(
-      /^$|^\+?[0-9][0-9\s\-()]{6,30}$/,
-      "Numéro WhatsApp invalide (format international : +229 ...)",
-    )
-    .optional(),
-  city: z.string().trim().max(80).optional().default(""),
-  gender: z
-    .enum(["male", "female", "other", "prefer_not_say"])
-    .nullable()
-    .optional(),
-  threeMonthGoal: z
-    .string()
-    .trim()
-    .min(4, "Objectif trop court (4 caractères minimum)")
-    .max(280, "Objectif trop long (280 caractères maximum)")
-    .optional(),
-});
-
 export async function PATCH(req: NextRequest) {
   try {
     const blocked = blockIfTesting();
@@ -79,53 +68,181 @@ export async function PATCH(req: NextRequest) {
 
     const body = await parseJsonBody(req);
 
-    const parsed = updateSchema.safeParse(body);
+    const parsed = accountProfileUpdateSchema.safeParse(body);
     if (!parsed.success) {
       const firstIssue = parsed.error.issues[0];
       throw new ValidationError(
-        firstIssue?.message ?? "Données invalides.",
+        (firstIssue?.message as string) ?? "Données invalides.",
         parsed.error.flatten(),
       );
     }
 
-    const updates = parsed.data;
-    // Si rien à mettre à jour, on renvoie ok
-    if (Object.keys(updates).length === 0) {
+    const data = parsed.data as Record<string, unknown>;
+    const tier1Data: Record<string, unknown> = {};
+    for (const k of TIER1_KEYS) {
+      if (data[k] !== undefined) tier1Data[k] = data[k];
+    }
+    const tier2Raw: Partial<Record<Tier2Key, unknown>> = {};
+    const tier2Keys: Tier2Key[] = [];
+    for (const k of TIER2_KEYS) {
+      if (data[k] !== undefined) {
+        (tier2Raw as Record<string, unknown>)[k] = data[k];
+        tier2Keys.push(k);
+      }
+    }
+
+    if (tier2Keys.length === 0 && Object.keys(tier1Data).length === 0) {
       return NextResponse.json({ ok: true, message: "Aucune modification." });
     }
 
+    // Quota métier AVANT écriture, seulement si Tier2 présent.
+    let quota: { used: number; remaining: number; nextAllowedAt: string | null } | null = null;
+    if (tier2Keys.length > 0) {
+      const since = new Date(Date.now() - PROFILE_EDIT_WINDOW_MS);
+      // Prisma client régénéré via `npx prisma generate` après migration.
+      const recent = await (db as unknown as {
+        profileEditLog: {
+          findMany: (a: unknown) => Promise<{ createdAt: Date }[]>;
+        };
+      }).profileEditLog.findMany({
+        where: { memberId: session.member.id, createdAt: { gte: since } },
+        orderBy: { createdAt: "asc" },
+        select: { createdAt: true },
+      });
+      const status = getQuotaStatus(
+        recent.map((r) => r.createdAt),
+        new Date(),
+      );
+      if (status.used >= PROFILE_EDIT_LIMIT) {
+        const retryMs = Math.max(
+          0,
+          new Date(status.nextAllowedAt as string).getTime() - Date.now(),
+        );
+        return NextResponse.json(
+          {
+            error: "Quota d'édition avancée atteint (3 modifications / 30 jours).",
+            code: "RATE_LIMITED",
+            details: {
+              used: status.used,
+              remaining: 0,
+              nextAllowedAt: status.nextAllowedAt,
+            },
+          },
+          {
+            status: 429,
+            headers: { "Retry-After": String(Math.ceil(retryMs / 1000)) },
+          },
+        );
+      }
+      quota = {
+        used: status.used,
+        remaining: status.remaining - 1,
+        nextAllowedAt: null,
+      };
+    }
+
+    const tier2Data = normalizeTier2(tier2Raw);
+    const prismaTier2 = toPrismaTier2(tier2Data);
+
     try {
-      const updated = await db.member.update({
+      // Lecture complète pour régénération (merge answers).
+      const member = await db.member.findUniqueOrThrow({
         where: { id: session.member.id },
-        data: {
-          ...(updates.lastName !== undefined && { lastName: updates.lastName }),
-          ...(updates.phone !== undefined && { phone: updates.phone }),
-          ...(updates.city !== undefined && { city: updates.city }),
-          ...(updates.gender !== undefined && { gender: updates.gender }),
-          ...(updates.threeMonthGoal !== undefined && {
-            threeMonthGoal: updates.threeMonthGoal,
-          }),
-        },
-        select: {
-          lastName: true,
-          phone: true,
-          city: true,
-          gender: true,
-          threeMonthGoal: true,
-          updatedAt: true,
-        },
+      });
+      const merged = {
+        ...memberToAnswers(member),
+        ...tier1Data,
+        ...tier2Data,
+      };
+      const generated = generateProfile(merged as Parameters<typeof generateProfile>[0]);
+      let orientation: ReturnType<typeof orientationEngine.evaluate> | null = null;
+      try {
+        orientation = orientationEngine.evaluate(
+          merged as Parameters<typeof orientationEngine.evaluate>[0],
+        );
+      } catch {
+        orientation = null;
+      }
+
+      const txResult = await db.$transaction(async (tx) => {
+        const updated = await tx.member.update({
+          where: { id: session.member.id },
+          data: {
+            ...tier1Data,
+            ...prismaTier2,
+            ...(tier2Keys.length > 0
+              ? {
+                  profileArchetype: generated.archetype,
+                  tags: JSON.stringify(generated.tags),
+                }
+              : {}),
+          },
+          select: {
+            lastName: true,
+            phone: true,
+            city: true,
+            gender: true,
+            threeMonthGoal: true,
+            primaryDomain: true,
+            level: true,
+            goal: true,
+            availability: true,
+            learningStyle: true,
+            mentoringInterest: true,
+            profileArchetype: true,
+            tags: true,
+            updatedAt: true,
+          },
+        });
+        if (tier2Keys.length > 0) {
+          await (tx as unknown as {
+            profileEditLog: {
+              create: (a: unknown) => Promise<unknown>;
+            };
+          }).profileEditLog.create({
+            data: { memberId: session.member.id, fields: tier2Keys },
+          });
+        }
+        return updated;
+      });
+
+      if (tier2Keys.length > 0 && orientation) {
+        try {
+          await db.qualification.create({
+            data: toQualificationData(session.member.id, orientation),
+          });
+        } catch {
+          /* best-effort */
+        }
+      }
+      void audit("member.profile-edit", "member", session.member.id, {
+        tier1: Object.keys(tier1Data),
+        tier2: tier2Keys,
       });
 
       return NextResponse.json({
         ok: true,
         message: "Modifications enregistrées.",
         updated: {
-          lastName: updated.lastName,
-          phone: updated.phone,
-          city: updated.city,
-          gender: updated.gender,
-          threeMonthGoal: updated.threeMonthGoal,
+          lastName: txResult.lastName,
+          phone: txResult.phone,
+          city: txResult.city,
+          gender: txResult.gender,
+          threeMonthGoal: txResult.threeMonthGoal,
+          ...(tier2Keys.length > 0
+            ? {
+                primaryDomain: txResult.primaryDomain,
+                level: txResult.level,
+                goal: txResult.goal,
+                availability: txResult.availability,
+                learningStyle: txResult.learningStyle,
+                mentoringInterest: txResult.mentoringInterest,
+                archetype: txResult.profileArchetype,
+                tags: txResult.tags,
+              }
+            : {}),
         },
+        ...(quota ? { quota: { ...quota, limit: PROFILE_EDIT_LIMIT } } : {}),
       });
     } catch (err) {
       console.error("[api/account/profile] update failed:", err);

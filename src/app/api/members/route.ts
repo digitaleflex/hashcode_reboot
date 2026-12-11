@@ -14,6 +14,7 @@ import { normalizeSource } from "@/lib/acquisition";
 import { loadPublishedActivitiesWithTimeout } from "@/lib/orientation/activities";
 import type { OrientationResult } from "@/lib/orientation/types";
 import { sendOnboardingEmails } from "@/lib/onboarding-emails";
+import { creditReferralPoints } from "@/lib/referral";
 import { rateLimit, rateKey } from "@/lib/rate-limit";
 import { isAdminAuthed } from "@/lib/admin-auth";
 import { isEmailBlacklisted } from "@/lib/blacklist";
@@ -204,14 +205,25 @@ export async function POST(req: NextRequest) {
   }
 
   // Parrainage : si un code ref est fourni et valide, créer le lien (best-effort).
+  // Le parrain doit exister ET être APPROVED ; auto-parrainage refusé.
   const refCode = refParsed.success && refParsed.data.length > 0 ? refParsed.data : null;
   if (refCode && refCode !== created.id) {
     try {
-      const referrer = await db.member.findUnique({ where: { id: refCode }, select: { id: true } });
-      if (referrer) {
-        await db.referral.create({
-          data: { referrerId: referrer.id, refereeId: created.id, status: "pending" },
-        }).catch(() => {});
+      const referrer = await db.member.findUnique({
+        where: { id: refCode },
+        select: { id: true, profileStatus: true },
+      });
+      if (referrer && referrer.profileStatus === "APPROVED") {
+        await db.referral
+          .create({
+            data: { referrerId: referrer.id, refereeId: created.id, status: "pending" },
+          })
+          .catch(() => {});
+        // Cas immédiat : filleul déjà APPROVED à l'inscription → créditer
+        // tout de suite, sinon le lien resterait pending pour toujours.
+        if (controls.profileStatus === "APPROVED") {
+          await creditReferralPoints(created.id);
+        }
       }
     } catch {
       /* best-effort */
