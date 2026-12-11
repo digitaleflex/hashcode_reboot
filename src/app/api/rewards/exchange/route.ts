@@ -4,6 +4,7 @@ import { getSession } from "@/lib/account-auth";
 import { db } from "@/lib/db";
 import { rateLimit, rateKey } from "@/lib/rate-limit";
 import { DISCORD_COLOR_OK, sendDiscordAlert } from "@/lib/discord";
+import { canExchangeReward } from "@/lib/referral-rules";
 import {
   AuthError,
   RateLimitError,
@@ -51,25 +52,49 @@ export async function POST(req: NextRequest) {
       const reward = await tx.reward.findUnique({
         where: { id: parsed.data.rewardId },
       });
-      if (!reward || !reward.isActive) {
-        throw new AppError("Récompense indisponible.", { status: 404, code: "NOT_FOUND" });
-      }
-      if (reward.stock === 0) {
-        throw new AppError("Récompense épuisée.", { status: 409, code: "OUT_OF_STOCK" });
-      }
+
+      // Verrouille la ligne membre avant de lire le solde : deux échanges
+      // simultanés du MÊME membre sont sérialisés, donc les mêmes points ne
+      // peuvent pas être dépensés deux fois (solde négatif impossible) même
+      // quand le stock est illimité (aucun verrou sur Reward dans ce cas).
+      await tx.$queryRaw`SELECT id FROM "Member" WHERE id = ${memberId} FOR UPDATE`;
 
       const agg = await tx.pointsLedger.aggregate({
         where: { memberId },
         _sum: { delta: true },
       });
       const balance = agg._sum.delta ?? 0;
-      if (balance < reward.costPoints) {
-        throw new AppError("Solde insuffisant.", { status: 409, code: "INSUFFICIENT_BALANCE" });
+
+      const decision = reward
+        ? canExchangeReward({
+            isActive: reward.isActive,
+            stock: reward.stock,
+            costPoints: reward.costPoints,
+            balance,
+          })
+        : ({ ok: false, reason: "REWARD_INACTIVE" } as const);
+
+      if (!decision.ok) {
+        if (decision.reason === "OUT_OF_STOCK") {
+          throw new AppError("Récompense épuisée.", { status: 409, code: "OUT_OF_STOCK" });
+        }
+        if (decision.reason === "INSUFFICIENT_BALANCE") {
+          throw new AppError("Solde insuffisant.", { status: 409, code: "INSUFFICIENT_BALANCE" });
+        }
+        throw new AppError("Récompense indisponible.", { status: 404, code: "NOT_FOUND" });
       }
 
-      if (reward.stock > 0) {
+      // `reward` est non-null : la décision n'est `ok` que si elle existe.
+      if (!reward) {
+        throw new AppError("Récompense indisponible.", { status: 404, code: "NOT_FOUND" });
+      }
+      const activeReward = reward;
+
+      if (activeReward.stock > 0) {
+        // Décrément conditionnel : le stock ne peut pas passer sous zéro
+        // même si deux échanges concurrents lisent le même stock initial.
         const updated = await tx.reward.updateMany({
-          where: { id: reward.id, stock: { gt: 0 } },
+          where: { id: activeReward.id, stock: { gt: 0 } },
           data: { stock: { decrement: 1 } },
         });
         if (updated.count === 0) {
@@ -80,21 +105,16 @@ export async function POST(req: NextRequest) {
       const entry = await tx.pointsLedger.create({
         data: {
           memberId,
-          delta: -reward.costPoints,
+          delta: -activeReward.costPoints,
           reason: "reward_exchange",
-          rewardId: reward.id,
+          rewardId: activeReward.id,
         },
       });
 
-      const newAgg = await tx.pointsLedger.aggregate({
-        where: { memberId },
-        _sum: { delta: true },
-      });
-
       return {
-        reward,
+        reward: activeReward,
         entryId: entry.id,
-        newBalance: newAgg._sum.delta ?? 0,
+        newBalance: balance - activeReward.costPoints,
       };
     });
 

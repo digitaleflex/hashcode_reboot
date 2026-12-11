@@ -1791,7 +1791,9 @@
           "settings": "Paramètres",
           "whatsapp": "WhatsApp",
           "logout": "Déconnexion",
-          "mentoring": "Mentorat"
+          "mentoring": "Mentorat",
+          "referral": "Parrainage",
+          "rewards": "Récompenses"
         },
         "sidebar": {
           "openAria": "Ouvrir le menu",

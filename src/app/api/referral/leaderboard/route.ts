@@ -32,30 +32,33 @@ export async function GET() {
       .map((g) => ({ memberId: g.referrerId, validated: g._count.referrerId }))
       .sort((a, b) => b.validated - a.validated);
 
-    const top = counts.slice(0, TOP_N);
-    const topMembers = await db.member.findMany({
-      where: { id: { in: top.map((t) => t.memberId) }, deletedAt: null },
+    // Résout les membres actifs AVANT de classer : un compte supprimé ne doit
+    // ni apparaître dans le top, ni décaler les rangs affichés (le rang de
+    // `me` et celui du leaderboard partagent ainsi la même liste).
+    const activeMembers = await db.member.findMany({
+      where: { id: { in: counts.map((c) => c.memberId) }, deletedAt: null },
       select: { id: true, firstName: true },
     });
-    const nameById = new Map(topMembers.map((m) => [m.id, m.firstName]));
+    const nameById = new Map(activeMembers.map((m) => [m.id, m.firstName]));
 
-    const leaderboard = top
-      .filter((t) => nameById.has(t.memberId))
-      .map((t, i) => ({
-        rank: i + 1,
-        firstName: nameById.get(t.memberId) ?? "Membre",
-        validatedCount: t.validated,
-        points: t.validated * REFERRAL_POINTS,
-      }));
+    const ranked = counts.filter((c) => nameById.has(c.memberId));
+    const top = ranked.slice(0, TOP_N);
 
-    const myIndex = counts.findIndex((c) => c.memberId === memberId);
+    const leaderboard = top.map((t, i) => ({
+      rank: i + 1,
+      firstName: nameById.get(t.memberId) ?? "Membre",
+      validatedCount: t.validated,
+      points: t.validated * REFERRAL_POINTS,
+    }));
+
+    const myIndex = ranked.findIndex((c) => c.memberId === memberId);
     const me =
       myIndex === -1
         ? { rank: null, validatedCount: 0, points: 0 }
         : {
             rank: myIndex + 1,
-            validatedCount: counts[myIndex].validated,
-            points: counts[myIndex].validated * REFERRAL_POINTS,
+            validatedCount: ranked[myIndex].validated,
+            points: ranked[myIndex].validated * REFERRAL_POINTS,
           };
 
     return NextResponse.json({ ok: true, leaderboard, me });
