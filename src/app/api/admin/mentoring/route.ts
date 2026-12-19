@@ -8,6 +8,7 @@ import { bodyLimit } from "@/lib/body-limit";
 import { audit } from "@/lib/admin-audit";
 import { suggestMentors, type MentorProfile } from "@/lib/matching";
 import { parseMentoringDomains } from "@/lib/mentoring-options";
+import { sendMentoringAssignedEmail } from "@/lib/email/builders";
 import {
   ConflictError,
   ForbiddenError,
@@ -380,8 +381,14 @@ export async function POST(req: NextRequest) {
       }
 
       const [mentor, mentee] = await Promise.all([
-        db.member.findUnique({ where: { id: mentorId }, select: { id: true, deletedAt: true } }),
-        db.member.findUnique({ where: { id: menteeId }, select: { id: true, deletedAt: true } }),
+        db.member.findUnique({
+          where: { id: mentorId },
+          select: { id: true, deletedAt: true, firstName: true, lastName: true, email: true },
+        }),
+        db.member.findUnique({
+          where: { id: menteeId },
+          select: { id: true, deletedAt: true, firstName: true, lastName: true, email: true },
+        }),
       ]);
       if (!mentor || mentor.deletedAt || !mentee || mentee.deletedAt) {
         throw new NotFoundError("Mentor ou mentoré introuvable.");
@@ -414,6 +421,29 @@ export async function POST(req: NextRequest) {
       });
 
       await audit("mentoring.assign", "mentorship", mentorship.id, { mentorId, menteeId, frequency });
+
+      // Notifications best-effort aux deux parties.
+      const base = process.env.NEXT_PUBLIC_SITE_URL || "https://reboot.joinhashcode.com";
+      const mentoringUrl = `${base.replace(/\/$/, "")}/dashboard/mentoring`;
+      const mentorName = `${mentor.firstName}${mentor.lastName ? ` ${mentor.lastName}` : ""}`;
+      const menteeName = `${mentee.firstName}${mentee.lastName ? ` ${mentee.lastName}` : ""}`;
+      void Promise.all([
+        sendMentoringAssignedEmail({
+          to: mentor.email,
+          firstName: mentor.firstName,
+          counterpartName: menteeName,
+          role: "mentor",
+          mentoringUrl,
+        }),
+        sendMentoringAssignedEmail({
+          to: mentee.email,
+          firstName: mentee.firstName,
+          counterpartName: mentorName,
+          role: "mentee",
+          mentoringUrl,
+        }),
+      ]).catch(() => {});
+
       return NextResponse.json({ ok: true, mentorship }, { status: 201 });
     }
 

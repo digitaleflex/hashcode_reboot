@@ -62,6 +62,20 @@ interface MentoringData {
     endedAt: string | null;
     mentor: { firstName: string; lastName: string | null };
   }[];
+  mentees: {
+    id: string;
+    status: string;
+    frequency: string;
+    startedAt: string;
+    mentee: {
+      id: string;
+      firstName: string;
+      lastName: string | null;
+      primaryDomain: string;
+      profileArchetype: string | null;
+    };
+    sessions: Session[];
+  }[];
 }
 
 function fmtDate(iso: string): string {
@@ -77,6 +91,8 @@ export default function DashboardMentoring() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [acting, setActing] = useState<string | null>(null);
+  const [scheduleDates, setScheduleDates] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setError(null);
@@ -102,6 +118,54 @@ export default function DashboardMentoring() {
       await load();
     } finally {
       setCancelling(false);
+    }
+  }
+
+  async function scheduleSession(mentorshipId: string) {
+    const value = scheduleDates[mentorshipId];
+    if (!value) return;
+    setActing(`schedule-${mentorshipId}`);
+    try {
+      await fetch("/api/account/mentoring/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mentorshipId,
+          scheduledAt: new Date(value).toISOString(),
+        }),
+      });
+      setScheduleDates((d) => ({ ...d, [mentorshipId]: "" }));
+      await load();
+    } finally {
+      setActing(null);
+    }
+  }
+
+  async function completeSession(sessionId: string) {
+    setActing(`complete-${sessionId}`);
+    try {
+      await fetch("/api/account/mentoring/sessions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "complete", sessionId }),
+      });
+      await load();
+    } finally {
+      setActing(null);
+    }
+  }
+
+  async function rateSession(sessionId: string, rating: number) {
+    setActing(`rate-${sessionId}`);
+    try {
+      await fetch("/api/account/mentoring/sessions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "rate", sessionId, rating }),
+      });
+      await load();
+    } finally {
+      setActing(null);
     }
   }
 
@@ -174,10 +238,26 @@ export default function DashboardMentoring() {
                         <CalendarClock className="size-4 text-muted-foreground" aria-hidden />
                         {fmtDate(s.scheduledAt)}
                       </span>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="flex items-center gap-2 text-xs text-muted-foreground">
                         {s.completedAt
                           ? `Terminée${s.rating ? ` · ${s.rating}/5` : ""}`
                           : "À venir"}
+                        {s.completedAt && !s.rating && (
+                          <span className="flex items-center gap-1" aria-label="Noter la séance">
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <button
+                                key={n}
+                                type="button"
+                                onClick={() => void rateSession(s.id, n)}
+                                disabled={acting === `rate-${s.id}`}
+                                className="rounded border border-border px-1.5 py-0.5 tabular-nums hover:border-lime/60 hover:text-lime disabled:opacity-40"
+                                aria-label={`Noter ${n} sur 5`}
+                              >
+                                {n}
+                              </button>
+                            ))}
+                          </span>
+                        )}
                       </span>
                     </li>
                   ))}
@@ -280,6 +360,90 @@ export default function DashboardMentoring() {
         >
           Trouver un mentor
         </Link>
+      )}
+
+      {/* Espace mentor */}
+      {data.mentees.length > 0 && (
+        <section className="mt-12" aria-label="Mes mentorés">
+          <MonoLabel className="mb-3 text-lime">ESPACE MENTOR</MonoLabel>
+          <div className="space-y-4">
+            {data.mentees.map((m) => (
+              <article
+                key={m.id}
+                className="rounded-lg border border-border/60 bg-card/40 p-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-medium text-foreground">
+                    {m.mentee.firstName}
+                    {m.mentee.lastName ? ` ${m.mentee.lastName}` : ""}
+                    {m.mentee.profileArchetype && (
+                      <span className="ml-2 font-mono text-xs text-lime">
+                        {m.mentee.profileArchetype}
+                      </span>
+                    )}
+                  </p>
+                  <span className="text-xs text-muted-foreground">
+                    {m.mentee.primaryDomain} ·{" "}
+                    {MENTORING_FREQUENCY_LABELS[m.frequency as MentoringFrequency] ??
+                      m.frequency}
+                  </span>
+                </div>
+
+                {m.sessions.length > 0 && (
+                  <ul className="mt-3 space-y-2">
+                    {m.sessions.map((s) => (
+                      <li
+                        key={s.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/50 px-3 py-2 text-sm"
+                      >
+                        <span className="flex items-center gap-2">
+                          <CalendarClock className="size-4 text-muted-foreground" aria-hidden />
+                          {fmtDate(s.scheduledAt)}
+                        </span>
+                        {s.completedAt ? (
+                          <span className="text-xs text-muted-foreground">
+                            Terminée{s.rating ? ` · ${s.rating}/5` : ""}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void completeSession(s.id)}
+                            disabled={acting === `complete-${s.id}`}
+                            className="rounded-md border border-border px-2.5 py-1 text-xs hover:border-lime/60 hover:text-lime disabled:opacity-40"
+                          >
+                            Marquer terminée
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="mt-3 flex flex-wrap items-end gap-2">
+                  <label className="text-xs text-muted-foreground">
+                    <span className="mb-1 block">Planifier une séance</span>
+                    <input
+                      type="datetime-local"
+                      value={scheduleDates[m.id] ?? ""}
+                      onChange={(e) =>
+                        setScheduleDates((d) => ({ ...d, [m.id]: e.target.value }))
+                      }
+                      className="min-h-[40px] rounded-md border border-input bg-background px-2 text-sm focus:border-lime focus:outline-none focus:ring-1 focus:ring-lime"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void scheduleSession(m.id)}
+                    disabled={!scheduleDates[m.id] || acting === `schedule-${m.id}`}
+                    className="min-h-[40px] rounded-md bg-lime px-3 text-sm font-medium text-background hover:bg-lime/90 disabled:opacity-40"
+                  >
+                    {acting === `schedule-${m.id}` ? "Planification…" : "Planifier"}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Historique */}

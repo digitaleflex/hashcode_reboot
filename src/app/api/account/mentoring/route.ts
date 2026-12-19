@@ -15,10 +15,12 @@ import {
   parseJsonBody,
 } from "@/lib/errors";
 import {
+  MENTORING_DOMAIN_LABELS,
   parseMentoringDomains,
   serializeMentoringDomains,
 } from "@/lib/mentoring-options";
 import { mentoringRequestSchema } from "@/lib/mentoring-request";
+import { sendMentoringRequestReceivedEmail } from "@/lib/email/builders";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,7 +38,7 @@ export async function GET(req: NextRequest) {
     const session = await getSession(req);
     if (!session) throw new AuthError("Non authentifié.", "UNAUTHENTICATED");
 
-    const [mentorship, request, history] = await Promise.all([
+    const [mentorship, request, history, mentees] = await Promise.all([
       db.mentorship.findFirst({
         where: { menteeId: session.memberId, status: { in: ["ACTIVE", "PAUSED"] } },
         orderBy: { startedAt: "desc" },
@@ -83,6 +85,37 @@ export async function GET(req: NextRequest) {
           mentor: { select: { firstName: true, lastName: true } },
         },
       }),
+      // Espace mentor : les suivis où le membre accompagne quelqu'un.
+      db.mentorship.findMany({
+        where: { mentorId: session.memberId, status: { in: ["ACTIVE", "PAUSED"] } },
+        orderBy: { startedAt: "desc" },
+        select: {
+          id: true,
+          status: true,
+          frequency: true,
+          startedAt: true,
+          mentee: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              primaryDomain: true,
+              profileArchetype: true,
+            },
+          },
+          sessions: {
+            orderBy: { scheduledAt: "asc" },
+            take: 10,
+            select: {
+              id: true,
+              scheduledAt: true,
+              completedAt: true,
+              notes: true,
+              rating: true,
+            },
+          },
+        },
+      }),
     ]);
 
     return NextResponse.json(
@@ -92,6 +125,7 @@ export async function GET(req: NextRequest) {
           ? { ...request, domains: parseMentoringDomains(request.domains) }
           : null,
         history,
+        mentees,
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } },
     );
@@ -187,6 +221,16 @@ export async function POST(req: NextRequest) {
       format,
       requestId: request.id,
     });
+
+    // Confirmation best-effort : une panne email ne casse pas la demande.
+    const base = process.env.NEXT_PUBLIC_SITE_URL || "https://reboot.joinhashcode.com";
+    void sendMentoringRequestReceivedEmail({
+      to: session.member.email,
+      firstName: session.member.firstName,
+      domains: domains.map((d) => MENTORING_DOMAIN_LABELS[d]).join(", "),
+      goals,
+      dashboardUrl: `${base.replace(/\/$/, "")}/dashboard/mentoring`,
+    }).catch(() => {});
 
     return NextResponse.json({
       ok: true,

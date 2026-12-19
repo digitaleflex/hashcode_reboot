@@ -1594,3 +1594,187 @@ export async function sendReferralRewardEmail({
     category: "marketing",
   });
 }
+
+/* ── Mentorat (#287) ───────────────────────────────────────────────────── */
+
+export interface MentoringRequestReceivedInput {
+  to: string;
+  firstName: string;
+  /** Domaines déjà formatés (ex. « Web, IA »). */
+  domains: string;
+  goals?: string | null;
+  dashboardUrl: string;
+}
+
+/** Confirmation au membre que sa demande de mentorat est enregistrée. */
+export async function sendMentoringRequestReceivedEmail({
+  to,
+  firstName,
+  domains,
+  goals,
+  dashboardUrl,
+}: MentoringRequestReceivedInput): Promise<SendEmailResult> {
+  const name = escapeHtml(firstName.trim() || "toi");
+  const safeDomains = escapeHtml(domains.trim() || "—");
+  const safeGoals = goals ? escapeHtml(goals.trim()) : null;
+  const safeUrl = escapeHtml(dashboardUrl.trim());
+  const subject = "Ta demande de mentorat est enregistrée";
+  const text = [
+    `Bonjour ${firstName.trim() || "toi"},`,
+    "",
+    "Ta demande de mentorat a bien été enregistrée. L'équipe examine ton profil et te proposera un mentor adapté.",
+    "",
+    `Domaines : ${domains}`,
+    goals ? `Objectif : ${goals}` : "",
+    "",
+    `Suivre ma demande : ${dashboardUrl}`,
+    "",
+    "À très vite,",
+    "L'équipe HASHCODE",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const inner = [
+    `<tr><td style="padding:24px 32px 28px 32px;background-color:#141414;">`,
+    monoLabel("MENTORAT"),
+    `<h1 style="margin:0 0 12px 0;font-family:${MAIL_FONT};font-size:22px;line-height:1.25;font-weight:800;color:#F8FAFC;">Demande reçue, ${name}.</h1>`,
+    `<p style="margin:0 0 16px 0;font-family:${MAIL_FONT};font-size:15px;line-height:1.65;color:#F8FAFC;">Ta demande de mentorat est enregistrée. L&apos;équipe examine ton profil et te proposera un mentor adapté à tes objectifs.</p>`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 16px 0;background-color:#0A0A0A;border:1px solid #333B1E;border-radius:8px;">`,
+    `<tr><td style="padding:14px 16px;">`,
+    `<div style="font-family:${MAIL_FONT};font-size:11px;font-weight:700;letter-spacing:2px;color:#94A3B8;margin:0 0 4px 0;">TES PRÉFÉRENCES</div>`,
+    `<div style="font-family:${MAIL_FONT};font-size:14px;font-weight:700;color:#C5F441;margin:0 0 4px 0;">${safeDomains}</div>`,
+    safeGoals
+      ? `<div style="font-family:${MAIL_FONT};font-size:13px;line-height:1.6;color:#94A3B8;margin:0;">${safeGoals}</div>`
+      : "",
+    `</td></tr></table>`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0;">`,
+    `<tr><td align="center" style="padding:0;">`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">`,
+    `<tr><td align="center" bgcolor="#C5F441" style="background-color:#C5F441;border-radius:8px;padding:14px 32px;">`,
+    `<a href="${safeUrl}" target="_blank" rel="noopener" style="font-family:${MAIL_FONT};font-size:16px;font-weight:800;color:#0A0A0A;text-decoration:none;display:inline-block;">Suivre ma demande</a>`,
+    `</td></tr>`,
+    `</table>`,
+    `</td></tr>`,
+    `</table>`,
+    `</td></tr>`,
+  ].join("");
+  const html = emailShell("Ta demande de mentorat est enregistrée.", inner);
+  return sendEmail({ to, subject, html, text, category: "transactional" });
+}
+
+export interface MentoringAssignedInput {
+  to: string;
+  firstName: string;
+  counterpartName: string;
+  role: "mentor" | "mentee";
+  mentoringUrl: string;
+}
+
+/** Prévenir le mentor et le mentoré qu'un suivi vient d'être créé. */
+export async function sendMentoringAssignedEmail({
+  to,
+  firstName,
+  counterpartName,
+  role,
+  mentoringUrl,
+}: MentoringAssignedInput): Promise<SendEmailResult> {
+  const name = escapeHtml(firstName.trim() || "toi");
+  const counterpart = escapeHtml(counterpartName.trim() || "un membre");
+  const safeUrl = escapeHtml(mentoringUrl.trim());
+  const subject =
+    role === "mentor"
+      ? `Nouveau mentoré : ${counterpartName}`
+      : `Ton mentor est ${counterpartName}`;
+  const text = [
+    `Bonjour ${firstName.trim() || "toi"},`,
+    "",
+    role === "mentor"
+      ? `Tu es désormais mentor de ${counterpartName}.`
+      : `${counterpartName} est désormais ton mentor.`,
+    "",
+    `Retrouve le suivi et les séances : ${mentoringUrl}`,
+    "",
+    "À très vite,",
+    "L'équipe HASHCODE",
+  ].join("\n");
+  const inner = [
+    `<tr><td style="padding:24px 32px 28px 32px;background-color:#141414;">`,
+    monoLabel("MENTORAT"),
+    `<h1 style="margin:0 0 12px 0;font-family:${MAIL_FONT};font-size:22px;line-height:1.25;font-weight:800;color:#F8FAFC;">${
+      role === "mentor" ? `Bienvenue, mentor de ${counterpart}.` : `Ton mentor : ${counterpart}.`
+    }</h1>`,
+    `<p style="margin:0 0 16px 0;font-family:${MAIL_FONT};font-size:15px;line-height:1.65;color:#F8FAFC;">${
+      role === "mentor"
+        ? `Un nouveau suivi vient d&apos;être créé : tu accompagnes <strong>${counterpart}</strong>.`
+        : `Un mentor vient de t&apos;être assigné : <strong>${counterpart}</strong>.`
+    }</p>`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0;">`,
+    `<tr><td align="center" style="padding:0;">`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">`,
+    `<tr><td align="center" bgcolor="#C5F441" style="background-color:#C5F441;border-radius:8px;padding:14px 32px;">`,
+    `<a href="${safeUrl}" target="_blank" rel="noopener" style="font-family:${MAIL_FONT};font-size:16px;font-weight:800;color:#0A0A0A;text-decoration:none;display:inline-block;">Ouvrir mon mentorat</a>`,
+    `</td></tr>`,
+    `</table>`,
+    `</td></tr>`,
+    `</table>`,
+    `</td></tr>`,
+  ].join("");
+  const html = emailShell(subject, inner);
+  return sendEmail({ to, subject, html, text, category: "transactional" });
+}
+
+export interface MentoringSessionScheduledInput {
+  to: string;
+  firstName: string;
+  mentorName: string;
+  scheduledAtLabel: string;
+  mentoringUrl: string;
+}
+
+/** Prévenir le mentoré qu'une séance a été planifiée. */
+export async function sendMentoringSessionScheduledEmail({
+  to,
+  firstName,
+  mentorName,
+  scheduledAtLabel,
+  mentoringUrl,
+}: MentoringSessionScheduledInput): Promise<SendEmailResult> {
+  const name = escapeHtml(firstName.trim() || "toi");
+  const mentor = escapeHtml(mentorName.trim() || "ton mentor");
+  const when = escapeHtml(scheduledAtLabel);
+  const safeUrl = escapeHtml(mentoringUrl.trim());
+  const subject = `Séance de mentorat planifiée : ${scheduledAtLabel}`;
+  const text = [
+    `Bonjour ${firstName.trim() || "toi"},`,
+    "",
+    `${mentorName} a planifié une séance de mentorat le ${scheduledAtLabel}.`,
+    "",
+    `Détails et suivi : ${mentoringUrl}`,
+    "",
+    "À très vite,",
+    "L'équipe HASHCODE",
+  ].join("\n");
+  const inner = [
+    `<tr><td style="padding:24px 32px 28px 32px;background-color:#141414;">`,
+    monoLabel("SÉANCE PLANIFIÉE"),
+    `<h1 style="margin:0 0 12px 0;font-family:${MAIL_FONT};font-size:22px;line-height:1.25;font-weight:800;color:#F8FAFC;">Une séance t&apos;attend, ${name}.</h1>`,
+    `<p style="margin:0 0 16px 0;font-family:${MAIL_FONT};font-size:15px;line-height:1.65;color:#F8FAFC;"><strong>${mentor}</strong> a planifié une séance de mentorat.</p>`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 16px 0;background-color:#0A0A0A;border:1px solid #333B1E;border-radius:8px;">`,
+    `<tr><td style="padding:14px 16px;">`,
+    `<div style="font-family:${MAIL_FONT};font-size:11px;font-weight:700;letter-spacing:2px;color:#94A3B8;margin:0 0 4px 0;">QUAND</div>`,
+    `<div style="font-family:${MAIL_FONT};font-size:14px;font-weight:700;color:#C5F441;margin:0;">${when}</div>`,
+    `</td></tr></table>`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0;">`,
+    `<tr><td align="center" style="padding:0;">`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">`,
+    `<tr><td align="center" bgcolor="#C5F441" style="background-color:#C5F441;border-radius:8px;padding:14px 32px;">`,
+    `<a href="${safeUrl}" target="_blank" rel="noopener" style="font-family:${MAIL_FONT};font-size:16px;font-weight:800;color:#0A0A0A;text-decoration:none;display:inline-block;">Voir la séance</a>`,
+    `</td></tr>`,
+    `</table>`,
+    `</td></tr>`,
+    `</table>`,
+    `</td></tr>`,
+  ].join("");
+  const html = emailShell(subject, inner);
+  return sendEmail({ to, subject, html, text, category: "transactional" });
+}
