@@ -52,6 +52,13 @@ function buildExportPayload(member, relations) {
     consents: relations.consents,
     qualifications: relations.qualifications,
     notes: relations.notes,
+    missionSubmissions: relations.missionSubmissions,
+    mentorships: relations.mentorships,
+    mentorshipRequests: relations.mentorshipRequests,
+    referrals: relations.referrals,
+    pointsLedger: relations.pointsLedger,
+    blacklist: relations.blacklist,
+    security: { twoFactorEnabled: relations.twoFactorEnabled },
   };
 }
 
@@ -82,17 +89,25 @@ describe("buildExportPayload", () => {
     rsvps: [], enrollments: [], submissions: [], quizAttempts: [],
     emailLogs: [], sessions: [], draft: null, analytics: [],
     analyticsTruncated: false, consents: [], qualifications: [], notes: [],
+    missionSubmissions: [], mentorships: [], mentorshipRequests: [],
+    referrals: [], pointsLedger: [], blacklist: null, twoFactorEnabled: false,
   };
 
-  test("contient les 11 blocs + format + date ISO", () => {
+  test("contient tous les blocs + format + date ISO", () => {
     const out = buildExportPayload(member, empty);
     assert.deepEqual(out.member, member);
     assert.equal(out.format, EXPORT_FORMAT);
     assert.ok(!Number.isNaN(Date.parse(out.exportedAt)), out.exportedAt);
-    for (const k of ["rsvps", "enrollments", "submissions", "quizAttempts", "emailLogs", "sessions", "draft", "analytics", "consents", "qualifications", "notes"]) {
+    for (const k of [
+      "rsvps", "enrollments", "submissions", "quizAttempts", "emailLogs",
+      "sessions", "draft", "analytics", "consents", "qualifications", "notes",
+      "missionSubmissions", "mentorships", "mentorshipRequests", "referrals",
+      "pointsLedger", "blacklist", "security",
+    ]) {
       assert.ok(k in out, `bloc manquant : ${k}`);
     }
     assert.equal(out.analyticsTruncated, false);
+    assert.deepEqual(out.security, { twoFactorEnabled: false });
   });
 
   test("expurge adminNote/adminRole même si la requête les fuit (#153)", () => {

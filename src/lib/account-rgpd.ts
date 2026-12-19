@@ -40,6 +40,20 @@ export interface ExportRelations {
   qualifications: unknown[];
   /** Notes admin le concernant (contenu + date, SANS identité de l'auteur). */
   notes: unknown[];
+  /** Soumissions de missions (contenu + statut + mission). */
+  missionSubmissions: unknown[];
+  /** Mentorats où le membre est mentor ou mentoré (+ séances). */
+  mentorships: unknown[];
+  /** Demandes de mentorat du membre. */
+  mentorshipRequests: unknown[];
+  /** Parrainages émis/reçus. */
+  referrals: unknown[];
+  /** Historique des points (gains, dépenses, récompense). */
+  pointsLedger: unknown[];
+  /** Entrée de blacklist liée à l'email, si elle existe. */
+  blacklist: unknown | null;
+  /** État de sécurité du compte (2FA activée ou non). */
+  twoFactorEnabled: boolean;
 }
 
 /** Champs internes ne devant JAMAIS partir dans un export membre (#153). */
@@ -74,5 +88,12 @@ export function buildExportPayload(
     consents: relations.consents,
     qualifications: relations.qualifications,
     notes: relations.notes,
+    missionSubmissions: relations.missionSubmissions,
+    mentorships: relations.mentorships,
+    mentorshipRequests: relations.mentorshipRequests,
+    referrals: relations.referrals,
+    pointsLedger: relations.pointsLedger,
+    blacklist: relations.blacklist,
+    security: { twoFactorEnabled: relations.twoFactorEnabled },
   };
 }

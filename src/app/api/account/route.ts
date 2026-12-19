@@ -96,11 +96,19 @@ export async function DELETE(req: NextRequest) {
     console.warn("[account-delete] failed to delete draft:", draftErr);
   }
 
-  // Déconnexion partout (y compris cet appareil).
+  // Déconnexion partout (y compris cet appareil) + suppression du secret 2FA.
   try {
     await db.session.deleteMany({ where: { user: { email } } });
+    const user = await db.user.findUnique({ where: { email }, select: { id: true } });
+    if (user) {
+      await db.twoFactor.deleteMany({ where: { userId: user.id } });
+      await db.user.update({
+        where: { id: user.id },
+        data: { twoFactorEnabled: false },
+      });
+    }
   } catch (sessErr) {
-    console.warn("[account-delete] failed to revoke sessions:", sessErr);
+    console.warn("[account-delete] failed to revoke sessions/2FA:", sessErr);
   }
 
   // Anti-relance : l'email ne doit plus recevoir d'emails automatiques.
