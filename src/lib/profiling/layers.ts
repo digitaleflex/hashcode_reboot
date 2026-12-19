@@ -13,17 +13,25 @@ import type {
 import type { Domain, Level, ProfileAnswers } from "./types";
 
 /** Version of the dynamic-profile shape (bump on breaking shape change). */
-export const DYNAMIC_PROFILE_VERSION = "1.0.0";
+export const DYNAMIC_PROFILE_VERSION = "1.1.0";
 
 /** Behavioural signals observed on the platform (never self-declared). */
 export interface ObservedSignals {
   workshopsStarted: number;
   workshopsCompleted: number;
+  /** RSVP « going » — engagement faible, PAS une présence vérifiée. */
   eventsJoined: number;
+  /** Présence vérifiée (0 tant qu'aucun modèle d'assiduité n'existe). */
+  eventsAttended?: number;
+  /** Quiz d'atelier réussis (preuve d'apprentissage validée). */
+  quizzesPassed?: number;
+  /** Missions dont la soumission a été approuvée (preuve validée). */
+  missionsApproved?: number;
   mentoringRequested: boolean;
   recosAccepted: number;
   recosIgnored: number;
   lastActivityAt: string | null;
+  /** Domaine dominant déduit d'activités vérifiées (jamais d'un simple clic). */
   observedDominantDomain?: string;
 }
 
