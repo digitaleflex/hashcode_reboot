@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 
 import {
   normalizeAdminRole,
+  hasAdminPermission,
   isPublicAdminPath,
   PUBLIC_ADMIN_PATHS,
   canRevokeAdmin,
@@ -40,6 +41,23 @@ describe("normalizeAdminRole (fail-closed)", () => {
     assert.equal(normalizeAdminRole(42), null);
     assert.equal(normalizeAdminRole({ role: "operator" }), null);
     assert.equal(normalizeAdminRole(["operator"]), null);
+  });
+});
+
+describe("hasAdminPermission (matrice rôle × ressource)", () => {
+  test("anonyme / membre non admin : aucun accès", () => {
+    assert.equal(hasAdminPermission(null, "viewer"), false);
+    assert.equal(hasAdminPermission(undefined, "operator"), false);
+  });
+
+  test("viewer : lecture seule, jamais d'écriture", () => {
+    assert.equal(hasAdminPermission("viewer", "viewer"), true);
+    assert.equal(hasAdminPermission("viewer", "operator"), false);
+  });
+
+  test("operator : accès complet (lecture + écriture)", () => {
+    assert.equal(hasAdminPermission("operator", "viewer"), true);
+    assert.equal(hasAdminPermission("operator", "operator"), true);
   });
 });
 

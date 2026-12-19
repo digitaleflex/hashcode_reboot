@@ -33,7 +33,7 @@ const bodySchema = z.object({
  * sont sur WhatsApp mais ne connaissent pas leur espace. Cette route envoie
  * l'email d'annonce avec lien magique 1-clic (72 h) par lots.
  *
- * - Admin uniquement (cookie hashcode-admin).
+ * - Admin uniquement (session membre + Member.adminRole).
  * - Dry-run par défaut : { confirm: false } → { dryRun: true, total } sans rien envoyer.
  * - Envoi : { confirm: true, limit: 15, offset: 0 } → { sent, failed, nextOffset, done }.
  *   Rappeler avec offset=nextOffset jusqu'à done=true.

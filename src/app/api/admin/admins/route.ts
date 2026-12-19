@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminRole, getAdminIdentity, checkCSRF } from "@/lib/admin-auth";
 import { canChangeAdminRole, canRevokeAdmin, normalizeAdminRole } from "@/lib/admin-roles";
+import { rateLimit, rateKey } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -122,6 +123,13 @@ export async function PATCH(req: NextRequest) {
   if (!(await requireAdminRole(req, "operator"))) {
     return NextResponse.json({ error: "FORBIDDEN", code: "FORBIDDEN" }, { status: 403 });
   }
+  const rl = await rateLimit(`admin-role-write:${rateKey(req)}`, {
+    capacity: 20,
+    windowMs: 600_000,
+  });
+  if (!rl.ok) {
+    return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
+  }
 
   const body = (await req.json().catch(() => null)) as {
     id?: string;
@@ -167,20 +175,22 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: guard.reason, code: guard.reason }, { status: 409 });
     }
 
-    await db.member.update({
-      where: { id: target.id },
-      data: { adminRole: nextRole },
-    });
-
-    await db.auditLog.create({
-      data: {
-        actor,
-        action: "admin.role-change",
-        entityType: "member",
-        entityId: target.id,
-        metadata: JSON.stringify({ from: currentRole, to: nextRole }),
-      },
-    });
+    // Transaction : jamais de changement de rôle sans trace d'audit.
+    await db.$transaction([
+      db.member.update({
+        where: { id: target.id },
+        data: { adminRole: nextRole },
+      }),
+      db.auditLog.create({
+        data: {
+          actor,
+          action: "admin.role-change",
+          entityType: "member",
+          entityId: target.id,
+          metadata: JSON.stringify({ from: currentRole, to: nextRole }),
+        },
+      }),
+    ]);
 
     return NextResponse.json({ ok: true, id: target.id, role: nextRole });
   } catch {
@@ -195,6 +205,13 @@ export async function DELETE(req: NextRequest) {
   }
   if (!(await requireAdminRole(req, "operator"))) {
     return NextResponse.json({ error: "FORBIDDEN", code: "FORBIDDEN" }, { status: 403 });
+  }
+  const rl = await rateLimit(`admin-role-write:${rateKey(req)}`, {
+    capacity: 20,
+    windowMs: 600_000,
+  });
+  if (!rl.ok) {
+    return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
   }
 
   const id = req.nextUrl.searchParams.get("id");
@@ -229,20 +246,22 @@ export async function DELETE(req: NextRequest) {
 
     // Le membre garde son compte : seul l'accès admin est retiré. Le rôle est
     // relu en base à chaque requête admin, l'effet est donc immédiat.
-    await db.member.update({
-      where: { id: target.id },
-      data: { adminRole: null },
-    });
-
-    await db.auditLog.create({
-      data: {
-        actor,
-        action: "admin.revoke",
-        entityType: "member",
-        entityId: target.id,
-        metadata: JSON.stringify({ email: target.email, role: currentRole }),
-      },
-    });
+    // Transaction : jamais de révocation sans trace d'audit.
+    await db.$transaction([
+      db.member.update({
+        where: { id: target.id },
+        data: { adminRole: null },
+      }),
+      db.auditLog.create({
+        data: {
+          actor,
+          action: "admin.revoke",
+          entityType: "member",
+          entityId: target.id,
+          metadata: JSON.stringify({ email: target.email, role: currentRole }),
+        },
+      }),
+    ]);
 
     return NextResponse.json({ ok: true, id: target.id });
   } catch {

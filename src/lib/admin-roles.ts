@@ -6,10 +6,10 @@
 // ⚠️ CE MODULE DOIT RESTER SANS AUCUN IMPORT (hormis des types inline) :
 // `proxy.ts` s'exécute en Edge runtime et son traçage de build
 // (middleware.js.nft.json en mode standalone) suit le graphe d'imports —
-// importer `@/lib/auth/admin` (qui tire `@prisma/client`) casserait le build
-// de production. Le type `AdminRole` est donc redéclaré ici, en littéral.
+// importer un module qui tire `@prisma/client` casserait le build de
+// production. Le type `AdminRole` est donc redéclaré ici, en littéral.
 
-/** Rôles admin — union TS, identique à celle de `@/lib/auth/admin`. */
+/** Rôles admin partagés par les gardes API et les server components. */
 export type AdminRole = "operator" | "viewer";
 
 /**
@@ -25,6 +25,22 @@ export function normalizeAdminRole(raw: unknown): AdminRole | null {
   if (role === "operator") return "operator";
   if (role === "viewer") return "viewer";
   return null;
+}
+
+/**
+ * Matrice de permission admin, logique PURE.
+ *
+ * `operator` passe partout ; `viewer` n'ouvre que les ressources de lecture
+ * (`viewer`). Un rôle absent/inconnu est refusé (fail-closed) : jamais de
+ * défaut vers operator.
+ */
+export function hasAdminPermission(
+  role: AdminRole | null | undefined,
+  required: AdminRole,
+): boolean {
+  if (role !== "operator" && role !== "viewer") return false;
+  if (role === "operator") return true;
+  return required === "viewer";
 }
 
 /**

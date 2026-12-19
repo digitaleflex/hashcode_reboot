@@ -29,14 +29,6 @@ export async function POST(req: NextRequest) {
     /* best-effort */
   }
 
-  // Purge best-effort de l'ancien cookie nominatif (système déprécié).
-  try {
-    const { adminAuth } = await import("@/lib/auth/admin");
-    await adminAuth.api.signOut({ headers: headers as never });
-  } catch {
-    /* best-effort */
-  }
-
   try {
     await db.analyticsEvent.create({
       data: toServerEventData({ type: "community_cta_clicked", ref: `admin-logout:${identity}` }),
@@ -45,5 +37,20 @@ export async function POST(req: NextRequest) {
     /* ignore */
   }
 
-  return NextResponse.json({ ok: true });
+  const res = NextResponse.json({ ok: true });
+
+  // Purge best-effort de l'ancien cookie nominatif (instance supprimée) :
+  // on efface les deux variantes, y compris `__Secure-` posée en HTTPS.
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  for (const name of [
+    "hashcode-admin.session_token",
+    "__Secure-hashcode-admin.session_token",
+  ]) {
+    res.headers.append(
+      "Set-Cookie",
+      `${name}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax${secure}`,
+    );
+  }
+
+  return res;
 }

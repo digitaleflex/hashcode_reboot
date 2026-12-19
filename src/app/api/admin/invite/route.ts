@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { checkCSRF, getAdminIdentity, requireAdminRole } from "@/lib/admin-auth";
 import { canChangeAdminRole, normalizeAdminRole } from "@/lib/admin-roles";
+import { rateLimit, rateKey } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -25,6 +26,13 @@ export async function DELETE(req: NextRequest) {
   }
   if (!(await requireAdminRole(req, "operator"))) {
     return NextResponse.json({ error: "FORBIDDEN", code: "FORBIDDEN" }, { status: 403 });
+  }
+  const rl = await rateLimit(`admin-role-write:${rateKey(req)}`, {
+    capacity: 20,
+    windowMs: 600_000,
+  });
+  if (!rl.ok) {
+    return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
   }
 
   const email = req.nextUrl.searchParams.get("email")?.trim().toLowerCase();
@@ -72,6 +80,13 @@ export async function POST(req: NextRequest) {
   }
   if (!(await requireAdminRole(req, "operator"))) {
     return NextResponse.json({ error: "FORBIDDEN", code: "FORBIDDEN" }, { status: 403 });
+  }
+  const rl = await rateLimit(`admin-role-write:${rateKey(req)}`, {
+    capacity: 20,
+    windowMs: 600_000,
+  });
+  if (!rl.ok) {
+    return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
   }
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
@@ -126,24 +141,26 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    await db.member.update({
-      where: { id: member.id },
-      data: { adminRole: role },
-    });
-
-    await db.auditLog.create({
-      data: {
-        actor,
-        action: currentRole ? "admin.role-change" : "admin.invite",
-        entityType: "member",
-        entityId: member.id,
-        metadata: JSON.stringify({
-          email: member.email,
-          from: currentRole,
-          to: role,
-        }),
-      },
-    });
+    // Transaction : jamais d'attribution de rôle sans trace d'audit.
+    await db.$transaction([
+      db.member.update({
+        where: { id: member.id },
+        data: { adminRole: role },
+      }),
+      db.auditLog.create({
+        data: {
+          actor,
+          action: currentRole ? "admin.role-change" : "admin.invite",
+          entityType: "member",
+          entityId: member.id,
+          metadata: JSON.stringify({
+            email: member.email,
+            from: currentRole,
+            to: role,
+          }),
+        },
+      }),
+    ]);
 
     return NextResponse.json({
       ok: true,

@@ -10,7 +10,7 @@
 import { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { normalizeAdminRole } from "@/lib/admin-roles";
+import { hasAdminPermission, normalizeAdminRole } from "@/lib/admin-roles";
 import { isEmailBlacklisted } from "@/lib/blacklist";
 import type { AdminRole } from "@/lib/admin-roles";
 
@@ -113,6 +113,5 @@ export async function requireAdminRole(
   allowedRole: "viewer" | "operator" = "operator",
 ): Promise<boolean> {
   const ctx = await resolveAdminFromRequest(req);
-  if (!ctx) return false;
-  return ctx.role === "operator" || ctx.role === allowedRole;
+  return hasAdminPermission(ctx?.role, allowedRole);
 }
