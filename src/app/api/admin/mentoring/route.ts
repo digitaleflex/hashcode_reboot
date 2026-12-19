@@ -7,6 +7,7 @@ import { blockIfTesting } from "@/lib/test-guard";
 import { bodyLimit } from "@/lib/body-limit";
 import { audit } from "@/lib/admin-audit";
 import { suggestMentors, type MentorProfile } from "@/lib/matching";
+import { parseMentoringDomains } from "@/lib/mentoring-options";
 import {
   ConflictError,
   ForbiddenError,
@@ -160,6 +161,58 @@ export async function GET(req: NextRequest) {
           _count: undefined,
         })),
         total: mentors.length,
+      });
+    }
+
+    if (view === "requests") {
+      const rl = await rateLimit(`admin-mentoring-requests:${rateKey(req)}`, {
+        capacity: 120,
+        windowMs: 60_000,
+      });
+      if (!rl.ok) {
+        throw new RateLimitError("Trop de requêtes.", rl.retryAfterMs);
+      }
+
+      const requests = await db.mentorshipRequest.findMany({
+        where: { status: "PENDING" },
+        orderBy: { createdAt: "asc" },
+        take: 100,
+        select: {
+          id: true,
+          status: true,
+          domains: true,
+          goals: true,
+          availability: true,
+          frequency: true,
+          format: true,
+          createdAt: true,
+          member: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+              country: true,
+              primaryDomain: true,
+              profileArchetype: true,
+              budgetRange: true,
+              mentorshipsAsMentee: {
+                where: { status: { in: ["ACTIVE", "PAUSED"] } },
+                select: { id: true, status: true },
+                take: 1,
+              },
+            },
+          },
+        },
+      });
+
+      return NextResponse.json({
+        requests: requests.map((r) => ({
+          ...r,
+          domains: parseMentoringDomains(r.domains),
+        })),
+        total: requests.length,
       });
     }
 
@@ -342,9 +395,22 @@ export async function POST(req: NextRequest) {
         throw new ConflictError("Ce suivi existe déjà.");
       }
 
-      const mentorship = await db.mentorship.create({
-        data: { mentorId, menteeId, frequency, status: "ACTIVE" },
-        select: { id: true, status: true, frequency: true, startedAt: true },
+      // Création du suivi + clôture de la demande PENDING dans la même
+      // transaction : jamais un mentor assigné avec une demande encore ouverte.
+      const mentorship = await db.$transaction(async (tx) => {
+        const created = await tx.mentorship.create({
+          data: { mentorId, menteeId, frequency, status: "ACTIVE" },
+          select: { id: true, status: true, frequency: true, startedAt: true },
+        });
+        await tx.mentorshipRequest.updateMany({
+          where: { memberId: menteeId, status: "PENDING" },
+          data: {
+            status: "MATCHED",
+            matchedMentorshipId: created.id,
+            matchedAt: new Date(),
+          },
+        });
+        return created;
       });
 
       await audit("mentoring.assign", "mentorship", mentorship.id, { mentorId, menteeId, frequency });

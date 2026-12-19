@@ -10,6 +10,7 @@ import {
   Check,
   UserPlus,
   Sparkles,
+  ClipboardList,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fetchJson } from "@/components/reboot/admin/lib/fetchJson";
@@ -52,6 +53,29 @@ interface Mentor {
   activeMentees: number;
 }
 
+interface MentoringRequest {
+  id: string;
+  status: string;
+  domains: string[];
+  goals: string | null;
+  availability: string | null;
+  frequency: string | null;
+  format: string | null;
+  createdAt: string;
+  member: {
+    id: string;
+    firstName: string;
+    lastName: string | null;
+    email: string;
+    phone: string | null;
+    country: string;
+    primaryDomain: string;
+    profileArchetype: string | null;
+    budgetRange: string | null;
+    mentorshipsAsMentee: { id: string; status: string }[];
+  };
+}
+
 interface Suggestion {
   mentorId: string;
   score: number;
@@ -78,8 +102,9 @@ function fmtDate(iso: string): string {
 }
 
 export default function AdminMentoringPage() {
-  const [tab, setTab] = React.useState<"leads" | "mentors">("leads");
+  const [tab, setTab] = React.useState<"leads" | "requests" | "mentors">("leads");
   const [leads, setLeads] = React.useState<Lead[]>([]);
+  const [requests, setRequests] = React.useState<MentoringRequest[]>([]);
   const [mentors, setMentors] = React.useState<Mentor[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -94,13 +119,16 @@ export default function AdminMentoringPage() {
     setLoading(true);
     setError(null);
     try {
-      const [l, m] = await Promise.all([
+      const [l, r, m] = await Promise.all([
         fetchJson("/api/admin/mentoring?view=leads"),
+        fetchJson("/api/admin/mentoring?view=requests"),
         fetchJson("/api/admin/mentoring?view=mentors"),
       ]);
       if (l.error) throw new Error(l.error);
+      if (r.error) throw new Error(r.error);
       if (m.error) throw new Error(m.error);
       setLeads(l.data.leads ?? []);
+      setRequests(r.data.requests ?? []);
       setMentors(m.data.mentors ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Chargement impossible.");
@@ -194,29 +222,34 @@ export default function AdminMentoringPage() {
           Mentorat
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          {leads.length} lead{leads.length > 1 ? "s" : ""} prioritaire{leads.length > 1 ? "s" : ""} · {mentors.length} mentor{mentors.length > 1 ? "s" : ""} potentiel{mentors.length > 1 ? "s" : ""}
+          {requests.length} demande{requests.length > 1 ? "s" : ""} · {leads.length} lead{leads.length > 1 ? "s" : ""} prioritaire{leads.length > 1 ? "s" : ""} · {mentors.length} mentor{mentors.length > 1 ? "s" : ""} potentiel{mentors.length > 1 ? "s" : ""}
         </p>
       </header>
 
       {/* Onglets */}
       <div className="flex gap-2" role="tablist" aria-label="Vues mentorat">
-        {(["leads", "mentors"] as const).map((t) => (
-          <button
-            key={t}
-            role="tab"
-            aria-selected={tab === t}
-            onClick={() => setTab(t)}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-sm font-medium transition-colors min-h-[44px]",
-              tab === t
-                ? "border-lime/60 bg-lime/10 text-lime"
-                : "border-border text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {t === "leads" ? <UserPlus className="size-6" /> : <Users className="size-4" />}
-            {t === "leads" ? "Leads prioritaires" : "Mentors"}
-          </button>
-        ))}
+        {(["leads", "requests", "mentors"] as const).map((t) => {
+          const label =
+            t === "leads" ? "Leads prioritaires" : t === "requests" ? "Demandes" : "Mentors";
+          const Icon = t === "leads" ? UserPlus : t === "requests" ? ClipboardList : Users;
+          return (
+            <button
+              key={t}
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-sm font-medium transition-colors min-h-[44px]",
+                tab === t
+                  ? "border-lime/60 bg-lime/10 text-lime"
+                  : "border-border text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Icon className="size-4" />
+              {label}
+            </button>
+          );
+        })}
       </div>
 
       {tab === "leads" && (
@@ -342,6 +375,115 @@ export default function AdminMentoringPage() {
                           </div>
                           <button
                             onClick={() => void assign(s.mentorId, l.id)}
+                            disabled={acting === `assign-${s.mentorId}`}
+                            className="inline-flex items-center gap-1 rounded-md bg-lime px-3 min-h-[40px] text-xs font-medium text-background hover:bg-lime/90 disabled:opacity-40"
+                          >
+                            Assigner
+                          </button>
+                        </div>
+                      ) : null,
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </section>
+      )}
+
+      {tab === "requests" && (
+        <section className="space-y-3" aria-label="Demandes de mentorat">
+          {requests.length === 0 && (
+            <p className="text-sm text-muted-foreground py-8 text-center">
+              Aucune demande de mentorat en attente.
+            </p>
+          )}
+
+          {requests.map((r) => {
+            const expanded = expandedLead === r.member.id;
+            const assigned = r.member.mentorshipsAsMentee[0];
+            return (
+              <article
+                key={r.id}
+                className="rounded-lg border border-border/60 bg-card/40 p-4 sm:p-5 space-y-3"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-display font-semibold text-foreground">
+                      {r.member.firstName}
+                      {r.member.lastName ? ` ${r.member.lastName}` : ""}
+                      {r.member.profileArchetype && (
+                        <span className="ml-2 text-xs font-mono text-lime">
+                          {r.member.profileArchetype}
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs text-muted-foreground font-mono truncate">
+                      {r.member.email}
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {r.domains.join(" · ")} · {r.availability ?? "—"} · {r.frequency ?? "—"} ·{" "}
+                      {r.format ?? "—"} · demande du {fmtDate(r.createdAt)}
+                    </p>
+                    {r.goals && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Objectif : {r.goals}
+                      </p>
+                    )}
+                    {assigned && (
+                      <p className="text-xs text-sky-300 mt-1">
+                        Suivi déjà {assigned.status}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {!assigned && (
+                      <button
+                        onClick={() => void suggestFor(r.member.id)}
+                        className="inline-flex items-center gap-1.5 rounded-md bg-lime px-3 min-h-[44px] text-sm font-medium text-background hover:bg-lime/90 transition-colors"
+                      >
+                        <Sparkles className="size-4" />
+                        {expanded ? "Masquer" : "Suggérer un mentor"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {expanded && (
+                  <div className="rounded-md border border-border/60 bg-background/60 p-3 space-y-2">
+                    {suggesting && (
+                      <p className="text-xs text-muted-foreground flex items-center gap-2">
+                        <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+                        Calcul des suggestions…
+                      </p>
+                    )}
+                    {!suggesting && suggestions.length === 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        Aucun mentor disponible.
+                      </p>
+                    )}
+                    {suggestions.map((s) =>
+                      s.mentor ? (
+                        <div
+                          key={s.mentorId}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/40 px-3 py-2"
+                        >
+                          <div className="text-sm">
+                            <span className="font-medium text-foreground">
+                              {s.mentor.firstName}
+                              {s.mentor.lastName ? ` ${s.mentor.lastName}` : ""}
+                            </span>
+                            <span className="ml-2 text-xs text-muted-foreground">
+                              {s.mentor.primaryDomain} · {s.mentor.level} ·{" "}
+                              {s.mentor.activeMentees} mentoré
+                              {s.mentor.activeMentees > 1 ? "s" : ""}
+                            </span>
+                            <span className="ml-2 font-mono text-xs text-lime tabular-nums">
+                              {s.score}/100
+                            </span>
+                          </div>
+                          <button
+                            onClick={() => void assign(s.mentorId, r.member.id)}
                             disabled={acting === `assign-${s.mentorId}`}
                             className="inline-flex items-center gap-1 rounded-md bg-lime px-3 min-h-[40px] text-xs font-medium text-background hover:bg-lime/90 disabled:opacity-40"
                           >

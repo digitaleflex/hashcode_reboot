@@ -125,10 +125,11 @@ model Member {
   missionSubmissions MissionSubmission[]
 
   // Mentorat (#61)
-  mentorshipsAsMentor Mentorship[]   @relation("Mentor")
-  mentorshipsAsMentee Mentorship[]   @relation("Mentee")
-  referralsGiven      Referral[]     @relation("ReferralsGiven")
-  referralsReceived   Referral[]     @relation("ReferralsReceived")
+  mentorshipsAsMentor Mentorship[]        @relation("Mentor")
+  mentorshipsAsMentee Mentorship[]        @relation("Mentee")
+  mentorshipRequests  MentorshipRequest[]
+  referralsGiven      Referral[]          @relation("ReferralsGiven")
+  referralsReceived   Referral[]          @relation("ReferralsReceived")
   points              PointsLedger[]
 
   @@index([email])
@@ -1265,6 +1266,30 @@ model Mentorship {
   @@index([mentorId])
   @@index([menteeId])
   @@index([status])
+}
+
+/// Demande de mentorat d'un membre (#287) : préférences + état de recherche.
+/// domains = JSON string[] ; status = PENDING | MATCHED | CANCELLED.
+model MentorshipRequest {
+  id           String  @id @default(cuid())
+  memberId     String
+  status       String  @default("PENDING")
+  domains      String  @default("[]")
+  goals        String?
+  availability String?
+  frequency    String?
+  format       String?
+
+  matchedMentorshipId String?
+  matchedAt           DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([memberId, status])
+  @@index([status, createdAt])
 }
 
 /// Séances planifiées dans le cadre d'un Mentorship (#61).
