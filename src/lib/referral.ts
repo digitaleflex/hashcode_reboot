@@ -18,20 +18,27 @@ export async function creditReferralPoints(refereeId: string): Promise<void> {
     });
     if (!referral || referral.status === "validated") return;
 
-    await db.$transaction([
-      db.referral.update({
-        where: { id: referral.id },
+    // Attribution idempotente : `updateMany` conditionnel prend un verrou de
+    // ligne et ne crédite qu'une fois, même en cas d'appels concurrents
+    // (contrairement à un update simple après lecture).
+    const credited = await db.$transaction(async (tx) => {
+      const claimed = await tx.referral.updateMany({
+        where: { id: referral.id, status: { not: "validated" } },
         data: { status: "validated", validatedAt: new Date() },
-      }),
-      db.pointsLedger.create({
+      });
+      if (claimed.count === 0) return false;
+
+      await tx.pointsLedger.create({
         data: {
           memberId: referral.referrerId,
           delta: REFERRAL_POINTS,
           reason: "referral_validated",
           referralId: referral.id,
         },
-      }),
-    ]);
+      });
+      return true;
+    });
+    if (!credited) return;
 
     // Notification email (jamais bloquante pour le flux appelant).
     try {

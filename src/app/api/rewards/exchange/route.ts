@@ -48,6 +48,11 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await db.$transaction(async (tx) => {
+      // Sérialise les échanges concurrents du MÊME membre : sans ce verrou,
+      // deux transactions pourraient lire le même solde et toutes deux créer
+      // une dépense → solde négatif. Le stock est déjà protégé par updateMany.
+      await tx.$queryRaw`SELECT id FROM "Member" WHERE id = ${memberId} FOR UPDATE`;
+
       const reward = await tx.reward.findUnique({
         where: { id: parsed.data.rewardId },
       });
