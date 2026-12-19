@@ -26,32 +26,17 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const [members, invitations] = await Promise.all([
-      db.member.findMany({
-        where: { adminRole: { not: null }, deletedAt: null },
-        select: {
-          id: true,
-          email: true,
-          firstName: true,
-          adminRole: true,
-          createdAt: true,
-        },
-        orderBy: [{ createdAt: "asc" }],
-      }),
-      db.adminInvitation.findMany({
-        where: { acceptedAt: null },
-        select: {
-          id: true,
-          email: true,
-          name: true,
-          role: true,
-          expiresAt: true,
-          invitedBy: true,
-          createdAt: true,
-        },
-        orderBy: [{ createdAt: "desc" }],
-      }),
-    ]);
+    const members = await db.member.findMany({
+      where: { adminRole: { not: null }, deletedAt: null },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        adminRole: true,
+        createdAt: true,
+      },
+      orderBy: [{ createdAt: "asc" }],
+    });
 
     // Sessions Better Auth actives + dernière connexion, par email.
     const emails = members.map((m) => m.email.toLowerCase());
@@ -92,19 +77,7 @@ export async function GET(req: NextRequest) {
       ];
     });
 
-    return NextResponse.json({
-      ok: true,
-      admins,
-      invitations: invitations.map((i) => ({
-        id: i.id,
-        email: i.email,
-        name: i.name,
-        role: i.role,
-        expiresAt: i.expiresAt.toISOString(),
-        invitedBy: i.invitedBy,
-        createdAt: i.createdAt.toISOString(),
-      })),
-    });
+    return NextResponse.json({ ok: true, admins });
   } catch {
     return NextResponse.json({ error: "INTERNAL" }, { status: 500 });
   }

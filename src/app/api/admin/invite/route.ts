@@ -13,51 +13,6 @@ const bodySchema = z.object({
 });
 
 /**
- * DELETE /api/admin/invite?email=xxx — annule une invitation en attente.
- * Operator only.
- *
- * Conservé pour purger les `AdminInvitation` créées par l'ancien flux
- * (avant la migration vers `Member.adminRole`). Plus aucune invitation n'est
- * créée : POST accorde désormais directement le rôle à un membre.
- */
-export async function DELETE(req: NextRequest) {
-  if (!checkCSRF(req)) {
-    return NextResponse.json({ error: "CSRF validation failed." }, { status: 403 });
-  }
-  if (!(await requireAdminRole(req, "operator"))) {
-    return NextResponse.json({ error: "FORBIDDEN", code: "FORBIDDEN" }, { status: 403 });
-  }
-  const rl = await rateLimit(`admin-role-write:${rateKey(req)}`, {
-    capacity: 20,
-    windowMs: 600_000,
-  });
-  if (!rl.ok) {
-    return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
-  }
-
-  const email = req.nextUrl.searchParams.get("email")?.trim().toLowerCase();
-  if (!email) {
-    return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
-  }
-
-  try {
-    const actor = await getAdminIdentity(req);
-    await db.adminInvitation.deleteMany({ where: { email } });
-    await db.auditLog.create({
-      data: {
-        actor,
-        action: "admin.invite-revoke",
-        entityType: "admin_invitation",
-        entityId: email,
-      },
-    });
-    return NextResponse.json({ ok: true });
-  } catch {
-    return NextResponse.json({ error: "INTERNAL" }, { status: 500 });
-  }
-}
-
-/**
  * POST /api/admin/invite — accorde l'accès admin à un MEMBRE existant.
  *
  * Source de vérité UNIQUE de l'accès : `Member.adminRole` (cf.

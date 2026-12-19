@@ -107,16 +107,19 @@ existants. `viewer` n'est jamais forcé.
 
 ---
 
-## 6. Nettoyage legacy restant
+## 6. Nettoyage legacy
 
 Le code nominatif est supprimé (`/api/admin-auth`, `src/lib/auth/admin*.ts`,
-pages 2FA/reset). Les tables Prisma (`AdminUser`, `AdminSession`,
-`AdminAccount`, `AdminVerification`, `AdminInvitation`, `AdminKey`) restent
-inertes. Leur suppression demande une migration Prisma dédiée :
+client, pages 2FA/reset, emails d'invitation admin).
 
-1. vérifier qu'aucun `AdminSession`/`AdminInvitation` actif ne subsiste ;
-2. supprimer les modèles du schéma + migration ;
-3. retirer les mentions historiques de ce document.
+La migration `20261219010000_drop_legacy_admin_auth` supprime les tables
+`AdminUser`, `AdminSession`, `AdminAccount`, `AdminVerification`,
+`AdminInvitation` et `AdminKey`. Elle est **protégée** : elle échoue avec une
+exception si l'une de ces tables contient encore des lignes, plutôt que de
+supprimer des données. En cas d'échec en production : archiver/vérifier le
+contenu, puis relancer `prisma migrate deploy`.
+
+`TwoFactor` est conservée : elle porte la 2FA des membres.
 
 ---
 

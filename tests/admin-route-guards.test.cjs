@@ -35,12 +35,10 @@ const adminRoutes = walk(
 
 /**
  * Routes sans garde de session, par design :
- *  - invite/verify : le jeton d'invitation EST l'authentification (public) ;
- *  - logout        : déconnexion, CSRF suffit (aucune donnée lue) ;
- *  - stats         : simple ré-export de /api/stats, qui porte la garde.
+ *  - logout : déconnexion, CSRF suffit (aucune donnée lue) ;
+ *  - stats  : simple ré-export de /api/stats, qui porte la garde.
  */
 const UNGUARDED_BY_DESIGN = new Set([
-  "src/app/api/admin/invite/verify/route.ts",
   "src/app/api/admin/logout/route.ts",
   "src/app/api/admin/stats/route.ts",
 ]);

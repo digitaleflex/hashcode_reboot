@@ -122,3 +122,6 @@ dans chaque route API.
 - [x] 2FA TOTP sur la session membre, enrôlement, vérification au login et
       récupération par un autre operator. Forçage des operators activable via
       `ADMIN_REQUIRE_2FA=1` (cf. `docs/auth-admin.md` §5).
+- [x] Tables legacy supprimées par migration protégée (échec si non vides) :
+      `AdminUser`, `AdminSession`, `AdminAccount`, `AdminVerification`,
+      `AdminInvitation`, `AdminKey`.

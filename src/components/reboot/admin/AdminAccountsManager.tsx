@@ -10,7 +10,6 @@ import {
   Trash2,
   Loader2,
   AlertCircle,
-  Clock,
   ShieldOff,
 } from "lucide-react";
 
@@ -36,19 +35,8 @@ interface AdminRow {
   activeSessions: number;
 }
 
-interface InvitationRow {
-  id: string;
-  email: string;
-  name: string | null;
-  role: "operator" | "viewer";
-  expiresAt: string;
-  invitedBy: string | null;
-  createdAt: string;
-}
-
 export function AdminAccountsManager({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [admins, setAdmins] = React.useState<AdminRow[]>([]);
-  const [invitations, setInvitations] = React.useState<InvitationRow[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -81,9 +69,8 @@ export function AdminAccountsManager({ onSessionExpired }: { onSessionExpired: (
         setError("Chargement impossible.");
         return;
       }
-      const payload = data as { admins: AdminRow[]; invitations: InvitationRow[] };
+      const payload = data as { admins: AdminRow[] };
       setAdmins(payload.admins);
-      setInvitations(payload.invitations);
     } catch {
       setError("Chargement impossible.");
     } finally {
@@ -361,42 +348,6 @@ export function AdminAccountsManager({ onSessionExpired }: { onSessionExpired: (
         )}
       </div>
 
-      {/* Invitations en attente */}
-      {invitations.length > 0 && (
-        <div className="rounded-md border border-border/60 divide-y divide-border/40">
-          <div className="flex items-center gap-2 px-4 py-3">
-            <Clock className="size-4 text-amber-400" aria-hidden />
-            <MonoLabel className="text-muted-foreground">
-              Invitations en attente ({invitations.length})
-            </MonoLabel>
-          </div>
-          <ul className="divide-y divide-border/40">
-            {invitations.map((i) => (
-              <li key={i.id} className="px-4 py-2.5 flex items-center gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm text-foreground truncate font-mono">{i.email}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {i.role === "operator" ? "Opérateur" : "Lecteur"} — expire le{" "}
-                    {new Date(i.expiresAt).toLocaleDateString("fr-FR")}
-                    {i.invitedBy ? ` — invité par ${i.invitedBy}` : ""}
-                  </p>
-                </div>
-                <RebootButton
-                  variant="ghost"
-                  size="sm"
-                  disabled={busyId === i.id}
-                  onClick={() => void handleRevokeInvitation(i)}
-                  className="gap-1.5 text-muted-foreground hover:text-foreground"
-                >
-                  <Trash2 className="size-3.5" aria-hidden />
-                  <span className="hidden sm:inline">Annuler</span>
-                </RebootButton>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
       {pending && (
         <ConfirmDialog
           title={
@@ -424,24 +375,4 @@ export function AdminAccountsManager({ onSessionExpired }: { onSessionExpired: (
       )}
     </div>
   );
-
-  async function handleRevokeInvitation(invitation: InvitationRow) {
-    setBusyId(invitation.id);
-    setError(null);
-    try {
-      const { res } = await fetchJson(
-        `/api/admin/invite?email=${encodeURIComponent(invitation.email)}`,
-        { method: "DELETE" },
-      );
-      if (!res.ok) {
-        setError("Annulation impossible.");
-        return;
-      }
-      void load();
-    } catch {
-      setError("Annulation impossible.");
-    } finally {
-      setBusyId(null);
-    }
-  }
 }
