@@ -58,6 +58,21 @@ export function isPublicAdminPath(pathname: string): boolean {
 }
 
 /**
+ * Un operator doit-il passer par l'enrôlement 2FA avant d'ouvrir l'espace ?
+ *
+ * `enforce` vient de `ADMIN_REQUIRE_2FA` : le forçage est activable sans
+ * redéploiement de code et reste désactivé par défaut le temps de la
+ * transition. Les viewers ne sont jamais forcés.
+ */
+export function requiresTwoFactorSetup(params: {
+  role: AdminRole | null;
+  twoFactorEnabled: boolean;
+  enforce: boolean;
+}): boolean {
+  return params.enforce && params.role === "operator" && !params.twoFactorEnabled;
+}
+
+/**
  * Confirme la révocation d'un compte : garde-fous serveur purs.
  * - auto-révocation interdite (on se couperait soi-même) ;
  * - dernier operator protégé (sinon plus aucun admin complet).

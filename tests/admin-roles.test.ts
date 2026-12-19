@@ -19,6 +19,7 @@ import {
   PUBLIC_ADMIN_PATHS,
   canRevokeAdmin,
   canChangeAdminRole,
+  requiresTwoFactorSetup,
 } from "../src/lib/admin-roles";
 
 describe("normalizeAdminRole (fail-closed)", () => {
@@ -84,6 +85,40 @@ describe("isPublicAdminPath (source unique proxy ↔ layout)", () => {
   test("la liste exportée contient exactement le redirecteur", () => {
     assert.equal(PUBLIC_ADMIN_PATHS.length, 1);
     assert.deepEqual([...PUBLIC_ADMIN_PATHS], ["/admin/login"]);
+  });
+});
+
+describe("requiresTwoFactorSetup", () => {
+  test("forçage désactivé : jamais de redirection", () => {
+    assert.equal(
+      requiresTwoFactorSetup({ role: "operator", twoFactorEnabled: false, enforce: false }),
+      false,
+    );
+  });
+
+  test("operator sans 2FA, forçage actif : enrôlement requis", () => {
+    assert.equal(
+      requiresTwoFactorSetup({ role: "operator", twoFactorEnabled: false, enforce: true }),
+      true,
+    );
+  });
+
+  test("operator avec 2FA : rien à faire", () => {
+    assert.equal(
+      requiresTwoFactorSetup({ role: "operator", twoFactorEnabled: true, enforce: true }),
+      false,
+    );
+  });
+
+  test("viewer / anonyme : jamais forcés", () => {
+    assert.equal(
+      requiresTwoFactorSetup({ role: "viewer", twoFactorEnabled: false, enforce: true }),
+      false,
+    );
+    assert.equal(
+      requiresTwoFactorSetup({ role: null, twoFactorEnabled: false, enforce: true }),
+      false,
+    );
   });
 });
 

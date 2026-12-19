@@ -60,6 +60,7 @@ export async function GET(req: NextRequest) {
           where: { email: { in: emails } },
           select: {
             email: true,
+            twoFactorEnabled: true,
             sessions: {
               where: { expiresAt: { gt: new Date() } },
               select: { createdAt: true },
@@ -68,12 +69,13 @@ export async function GET(req: NextRequest) {
           },
         })
       : [];
-    const sessionsByEmail = new Map(users.map((u) => [u.email.toLowerCase(), u.sessions]));
+    const usersByEmail = new Map(users.map((u) => [u.email.toLowerCase(), u]));
 
     const admins = members.flatMap((m) => {
       const role = normalizeAdminRole(m.adminRole);
       if (!role) return [];
-      const sessions = sessionsByEmail.get(m.email.toLowerCase()) ?? [];
+      const user = usersByEmail.get(m.email.toLowerCase());
+      const sessions = user?.sessions ?? [];
       return [
         {
           id: m.id,
@@ -81,7 +83,7 @@ export async function GET(req: NextRequest) {
           name: m.firstName || null,
           role,
           banned: false,
-          twoFactorEnabled: false,
+          twoFactorEnabled: Boolean(user?.twoFactorEnabled),
           lastSignInAt: sessions[0]?.createdAt.toISOString() ?? null,
           createdAt: m.createdAt.toISOString(),
           createdBy: null,

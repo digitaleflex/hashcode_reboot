@@ -4,7 +4,7 @@ import { getLocale, getMessages } from "next-intl/server";
 import { selectMessages } from "@/i18n/client-messages";
 import AdminShell from "@/components/reboot/admin/AdminShell";
 import { getAdminContextFromRequestHeaders } from "@/lib/admin-auth";
-import { isPublicAdminPath } from "@/lib/admin-roles";
+import { isPublicAdminPath, requiresTwoFactorSetup } from "@/lib/admin-roles";
 
 /**
  * Layout de l'espace admin — **server component** : porte la garde d'accès.
@@ -34,6 +34,17 @@ export default async function AdminLayout({
 
   if (!admin) {
     redirect("/login?next=%2Fadmin");
+  }
+
+  // Forçage 2FA des operators (activable via ADMIN_REQUIRE_2FA=1). La page
+  // d'enrôlement elle-même doit rester atteignable pour éviter la boucle.
+  const mustSetup2fa = requiresTwoFactorSetup({
+    role: admin.role,
+    twoFactorEnabled: admin.twoFactorEnabled,
+    enforce: process.env.ADMIN_REQUIRE_2FA === "1",
+  });
+  if (mustSetup2fa && pathname !== "/admin/setup-2fa") {
+    redirect("/admin/setup-2fa");
   }
 
   return (

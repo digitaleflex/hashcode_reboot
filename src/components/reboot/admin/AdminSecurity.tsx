@@ -1,15 +1,13 @@
-import { KeyRound, ShieldOff } from "lucide-react";
+import Link from "next/link";
+import { KeyRound, ShieldCheck } from "lucide-react";
 import { MonoLabel } from "@/components/reboot/shared";
 
 /**
  * Sécurité du compte admin.
  *
- * L'accès admin actuel = session MEMBRE (OTP email) + `Member.adminRole`.
- * La 2FA TOTP n'est branchée que sur l'ancienne instance nominative
- * (`AdminUser`), qui n'ouvre plus aucune route admin : l'exposer ici donnerait
- * une fausse assurance. Le forçage 2FA des operators est donc affiché comme
- * indisponible tant qu'un plan de migration + récupération n'est pas livré
- * (cf. docs/auth-admin.md §2FA).
+ * L'accès admin = session MEMBRE (OTP email) + `Member.adminRole`. La 2FA
+ * TOTP est portée par cette même session membre : lien vers l'enrôlement.
+ * Les operators peuvent y être forcés via `ADMIN_REQUIRE_2FA=1`.
  */
 export function AdminSecurity() {
   return (
@@ -22,20 +20,27 @@ export function AdminSecurity() {
         <MonoLabel className="text-muted-foreground">Sécurité du compte</MonoLabel>
       </div>
 
-      <div className="flex items-start gap-3">
-        <ShieldOff className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
-        <div>
-          <p className="text-sm font-medium text-foreground">
-            Authentification à deux facteurs (2FA) —{" "}
-            <span className="text-muted-foreground">non disponible</span>
-          </p>
-          <p className="mt-0.5 max-w-prose text-xs text-muted-foreground">
-            L&apos;accès admin utilise la session membre (code OTP par email) et le rôle
-            {" "}
-            <code>Member.adminRole</code>. Le forçage 2FA des operators sera activé après
-            un plan de migration et un parcours de récupération sûrs.
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <ShieldCheck className="mt-0.5 size-5 shrink-0 text-lime" aria-hidden />
+          <div>
+            <p className="text-sm font-medium text-foreground">
+              Authentification à deux facteurs (TOTP)
+            </p>
+            <p className="mt-0.5 max-w-prose text-xs text-muted-foreground">
+              Ajoute un code d&apos;application d&apos;authentification à ta
+              connexion membre. Recommandé pour tous les admins, requis pour les
+              operators si <code>ADMIN_REQUIRE_2FA=1</code>.
+            </p>
+          </div>
         </div>
+
+        <Link
+          href="/admin/setup-2fa"
+          className="inline-flex min-h-[44px] items-center rounded-md bg-lime px-4 text-sm font-medium text-background hover:bg-lime/90"
+        >
+          Configurer la 2FA
+        </Link>
       </div>
     </section>
   );

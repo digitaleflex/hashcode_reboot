@@ -1,6 +1,6 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { emailOTP } from "better-auth/plugins";
+import { emailOTP, twoFactor } from "better-auth/plugins";
 import type { NextRequest } from "next/server";
 import type { Member } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -92,6 +92,10 @@ export const auth = betterAuth({
   },
 
   plugins: [
+    // 2FA TOTP : allowPasswordless car les membres n'ont pas de mot de passe
+    // (OTP email). Le forçage des operators est piloté par ADMIN_REQUIRE_2FA
+    // dans le layout admin ; les autres membres l'activent librement.
+    twoFactor({ issuer: "HASHCODE", allowPasswordless: true }),
     emailOTP({
       sendVerificationOTP: async ({ email, otp, type }) => {
         const member = await db.member.findUnique({ where: { email } });

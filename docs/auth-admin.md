@@ -84,29 +84,26 @@ navigateurs qui l'ont encore.
 
 ---
 
-## 5. 2FA — état et recommandation
+## 5. 2FA
 
-**État actuel** : pas de 2FA sur l'accès admin réel. L'ancienne 2FA TOTP
-n'était branchée que sur l'instance nominative ; elle a été retirée de l'UI
-pour ne pas donner une fausse assurance.
+**Implémentée sur la session membre** (plugin Better Auth `twoFactor`,
+`allowPasswordless: true` car les membres n'ont pas de mot de passe).
 
-**Pourquoi ne pas forcer tout de suite** :
+| Élément | Détail |
+|---|---|
+| Enrôlement | `/admin/setup-2fa` : QR TOTP local + codes de secours + validation d'un premier code |
+| Connexion | après l'OTP, `twoFactorRedirect` → `/verify-2fa` (code TOTP ou code de secours) |
+| Données | `User.twoFactorEnabled` + table `TwoFactor` (secret chiffré, codes hashés) |
+| Forçage operators | `ADMIN_REQUIRE_2FA=1` → un operator sans 2FA est redirigé vers l'enrôlement |
+| Récupération | un autre operator réinitialise depuis `/admin/settings` → `POST /api/admin/admins/reset-2fa` (audité) |
+| Auto-reset | interdit : on utilise ses codes de secours |
 
-1. la 2FA Better Auth (`twoFactor`) devrait être activée sur l'instance
-   **membre**, pas sur l'instance legacy ;
-2. il faut un parcours de récupération sûr (codes de secours, reset par un
-   autre operator, support) avant tout forçage ;
-3. il faut une période de transition pour les operators déjà en place.
+Le forçage est **opt-in** par variable d'environnement : le temps de la
+transition, on peut activer la 2FA sans risquer de verrouiller les operators
+existants. `viewer` n'est jamais forcé.
 
-**Plan recommandé** :
-
-1. Activer le plugin `twoFactor` sur l'auth membre + UI d'enrôlement dans
-   `/dashboard/settings`.
-2. Fournir les codes de secours et une procédure de reset opérée par un autre
-   operator (auditée).
-3. Forcer la 2FA pour les `operator` uniquement, après annonce et période de
-   grâce ; les `viewer` restent optionnels.
-4. Ajouter un test de non-accès si 2FA requise mais absente.
+> ⚠️ `ADMIN_REQUIRE_2FA=1` suppose qu'au moins deux operators ont la 2FA (ou
+> des codes de secours sauvegardés) pour éviter un verrouillage collectif.
 
 ---
 

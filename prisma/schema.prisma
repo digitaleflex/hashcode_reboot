@@ -159,6 +159,10 @@ model User {
   // Link to our Member profile (via email lookup, no FK constraint)
   memberEmail String? @unique
 
+  /// 2FA TOTP (plugin two-factor Better Auth) : flag sur le user, secret
+  /// dans `TwoFactor` (table partagée, clé = userId).
+  twoFactorEnabled Boolean @default(false)
+
   sessions      Session[]
   accounts      Account[]
   verifications Verification[]
@@ -262,7 +266,6 @@ model AdminUser {
   sessions      AdminSession[]
   accounts      AdminAccount[]
   verifications AdminVerification[]
-  twoFactors    TwoFactor[]
 
   @@index([email])
   @@index([memberEmail])
@@ -328,8 +331,9 @@ model AdminVerification {
 /// Secrets 2FA TOTP (plugin two-factor Better Auth).
 /// Table nommée `TwoFactor` (et non `AdminTwoFactor`) : en better-auth 1.7.6
 /// le nom de table est codé en dur côté runtime — le renommer casserait les
-/// requêtes de l'adapter. Elle reste isolée des membres : eux n'utilisent pas
-/// ce plugin.
+/// requêtes de l'adapter. `userId` référence désormais le `User` membre
+/// (l'ancienne instance admin nominative est supprimée) ; pas de FK pour
+/// laisser coexister d'éventuelles lignes historiques.
 model TwoFactor {
   id                      String    @id @default(cuid())
   secret                  String
@@ -338,7 +342,6 @@ model TwoFactor {
   verified                Boolean   @default(true)
   failedVerificationCount Int       @default(0)
   lockedUntil             DateTime?
-  user                    AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([secret])

@@ -29,7 +29,7 @@ export function checkCSRF(req: NextRequest): boolean {
   }
 }
 
-type AdminContext = { email: string; role: AdminRole; twoFactorEnabled?: boolean };
+type AdminContext = { email: string; role: AdminRole; twoFactorEnabled: boolean };
 
 /**
  * Chemin unique : session membre + Member.adminRole.
@@ -43,10 +43,16 @@ async function resolveAdminFromHeaders(
     const session = await auth.api.getSession({ headers: headers as never });
     const email = session?.user?.email?.toLowerCase();
     if (!email) return null;
-    const member = await db.member.findUnique({
-      where: { email },
-      select: { adminRole: true, deletedAt: true },
-    });
+    const [member, user] = await Promise.all([
+      db.member.findUnique({
+        where: { email },
+        select: { adminRole: true, deletedAt: true },
+      }),
+      db.user.findUnique({
+        where: { email },
+        select: { twoFactorEnabled: true },
+      }),
+    ]);
     // Un membre supprimé (soft-delete) perd son accès admin immédiatement,
     // même avec une session encore valide (cookieCache jusqu'à 1 h).
     if (!member || member.deletedAt) return null;
@@ -55,7 +61,7 @@ async function resolveAdminFromHeaders(
     // Même coupe-circuit que `getSession` côté membre : un email blacklisté
     // après sa connexion ne garde pas la main sur l'espace admin.
     if (await isEmailBlacklisted(email)) return null;
-    return { email, role };
+    return { email, role, twoFactorEnabled: Boolean(user?.twoFactorEnabled) };
   } catch {
     return null;
   }

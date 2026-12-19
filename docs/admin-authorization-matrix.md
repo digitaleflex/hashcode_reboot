@@ -119,5 +119,6 @@ dans chaque route API.
       retirée du code ; modèles Prisma inertes restants documentés.
 - [x] Matrice route × rôle × permission.
 - [x] README + docs obsolètes mis à jour (`docs/auth-admin.md`).
-- [ ] Forçage 2FA des operators : recommandé, plan dans `docs/auth-admin.md`
-      §5 (nécessite la 2FA sur l'instance membre + récupération).
+- [x] 2FA TOTP sur la session membre, enrôlement, vérification au login et
+      récupération par un autre operator. Forçage des operators activable via
+      `ADMIN_REQUIRE_2FA=1` (cf. `docs/auth-admin.md` §5).
