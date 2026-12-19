@@ -48,6 +48,8 @@
     "test:admin-roles": "tsx --test tests/admin-roles.test.ts",
     "test:mentoring": "tsx --test tests/mentoring-request.test.ts",
     "test:referral": "tsx --test tests/referral-badges.test.ts",
+    "inventory:routes": "node scripts/inventory-routes.mjs",
+    "inventory:routes:check": "node scripts/inventory-routes.mjs --check",
     "test:admin-dates": "tsx --test tests/admin-dates.test.ts",
     "test:segments": "tsx --test tests/segments.test.ts",
     "test:lead-quality": "tsx --test tests/lead-quality.test.ts",

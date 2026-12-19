@@ -2,14 +2,15 @@
 
 ## Stack technique
 
-- **Framework** : Next.js 15 (App Router, React 19, Turbopack)
+- **Framework** : Next.js 16 (App Router, React 19, Turbopack)
 - **Langue** : TypeScript strict (`tsc --noEmit` en CI)
 - **Styling** : Tailwind CSS v4 + CSS variables (design tokens)
-- **Auth** : Better Auth (email/password, magic link, 2FA TOTP)
-- **i18n** : `next-intl` v3 (fr/en, locale routing)
+- **Auth** : Better Auth (OTP email membre, Google OAuth, 2FA TOTP) +
+  `Member.adminRole` pour l'espace admin
+- **i18n** : `next-intl` (routing par locale ; FR actif, EN préparé)
 - **DB** : PostgreSQL + Prisma ORM
 - **Email** : Resend + Brevo (deliverability monitoring)
-- **Tests** : Vitest (unit), Playwright (E2E)
+- **Tests** : `node:test` + `tsx` (unitaires), Playwright (E2E)
 - **CI/CD** : GitHub Actions
 
 ## Démarrage rapide
@@ -19,12 +20,11 @@
 npm ci
 
 # 2. Variables d'environnement
-cp .env.example .env.local
-# Éditer .env.local (DATABASE_URL, BETTER_AUTH_SECRET, RESEND_KEY, etc.)
+cp .env.example .env
+# Éditer .env (DATABASE_URL, BETTER_AUTH_SECRET, RESEND_KEY, etc.)
 
 # 3. Base de données
-npx prisma migrate dev
-npm run db:seed          # ou npx tsx scripts/seed-workshops.ts
+npx prisma migrate deploy
 
 # 4. Dev server (Turbopack)
 npm run dev
@@ -32,7 +32,7 @@ npm run dev
 # 5. Vérifications
 npm run typecheck        # tsc --noEmit
 npm run lint             # eslint
-npm run test             # vitest
+npm run test:unit        # node:test
 npm run test:e2e         # playwright
 ```
 
@@ -69,6 +69,15 @@ docs/
 ├── i18n.md                 # Doc internationale
 └── adr/                    # Architecture Decision Records
 ```
+
+## Documentation
+
+- `README.md` décrit l'architecture **actuelle** ; les fichiers `audit-*`,
+  `*-2026-*` et `inventaire-reste-a-faire-*` sont **historiques**.
+- Après ajout/suppression d'une page ou d'une route API :
+  `npm run inventory:routes` (met à jour `docs/inventaire-pages-api.md`).
+- `npm run inventory:routes:check` échoue si l'inventaire est périmé.
+- Auth admin : `docs/auth-admin.md` + `docs/admin-authorization-matrix.md`.
 
 ## Conventions de code
 
@@ -184,24 +193,25 @@ client-side, alors qu'il relève d'un redirect serveur.
 
 ## Tests
 
-### Unit (Vitest)
+### Unitaires (`node:test` + `tsx`)
 ```bash
-npm run test              # watch
-npm run test:run          # single run
-npm run test:coverage     # coverage report
+npm run test:unit         # suite CJS principale
+npm run test:admin-roles  # tests TS via tsx
+npm run test:mentoring
+npm run test:referral
 ```
-- Fichiers : `*.test.ts` / `*.test.tsx` à côté du code
-- Mock Prisma avec `vitest-mock-extended`
-- Test helpers dans `test/utils/`
+- Fichiers : `tests/*.test.cjs` et `tests/*.test.ts`
+- Pas de mock Prisma global : logique pure privilégiée, intégration read-only
+  séparée (`npm run test:integration`).
 
 ### E2E (Playwright)
 ```bash
-npm run test:e2e          # headless
+npm run test:e2e          # headless (chromium)
 npm run test:e2e:ui       # UI mode
 ```
-- Fichiers : `e2e/**/*.spec.ts`
-- Fixtures : `e2e/fixtures/`
-- Config : `playwright.config.ts` (chromium, firefox, webkit)
+- Fichiers : `tests/e2e/**/*.spec.ts`
+- Fixtures : `tests/e2e/fixtures/`
+- Config : `playwright.config.ts` (projet chromium)
 
 ## Ajouter une traduction
 
@@ -257,10 +267,10 @@ npm run check:i18n        # node scripts/check-messages.mjs
 
 ## Ressources
 
-- [Next.js 15 Docs](https://nextjs.org/docs)
+- [Next.js Docs](https://nextjs.org/docs)
 - [next-intl Docs](https://next-intl-docs.vercel.app/)
 - [Better Auth Docs](https://www.better-auth.com/docs)
 - [Tailwind CSS v4](https://tailwindcss.com/docs)
 - [Prisma ORM](https://www.prisma.io/docs)
 - [Playwright](https://playwright.dev/)
-- [Vitest](https://vitest.dev/)
+- [Node.js Test Runner](https://nodejs.org/api/test.html)
