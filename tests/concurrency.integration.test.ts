@@ -40,8 +40,9 @@ after(async () => {
 describe("concurrence", () => {
   test("creditReferralPoints : un seul crédit malgré 5 appels concurrents", { skip }, async () => {
     const [referrer, referee] = await Promise.all([
-      db.member.create({ data: memberData("ref1") }),
-      db.member.create({ data: memberData("ref2") }),
+      db.member.create({ data: { ...memberData("ref1"), profileStatus: "APPROVED" } }),
+      // Le crédit exige un filleul APPROVED (canCreditReferral).
+      db.member.create({ data: { ...memberData("ref2"), profileStatus: "APPROVED" } }),
     ]);
     const referral = await db.referral.create({
       data: { referrerId: referrer.id, refereeId: referee.id, status: "pending" },
