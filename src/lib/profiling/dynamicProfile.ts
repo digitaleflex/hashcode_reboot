@@ -57,6 +57,10 @@ export function isObservedEmpty(o: ObservedSignals): boolean {
     o.workshopsStarted === 0 &&
     o.workshopsCompleted === 0 &&
     o.eventsJoined === 0 &&
+    (o.eventsAttended ?? 0) === 0 &&
+    (o.quizzesPassed ?? 0) === 0 &&
+    (o.missionsApproved ?? 0) === 0 &&
+    (o.competenciesValidated ?? 0) === 0 &&
     o.mentoringRequested === false &&
     o.recosAccepted === 0 &&
     o.recosIgnored === 0 &&
@@ -73,6 +77,9 @@ function countSignals(o: ObservedSignals): number {
   if (o.workshopsStarted > 0) n += 1;
   if (o.workshopsCompleted > 0) n += 1;
   if (o.eventsJoined > 0) n += 1;
+  if ((o.eventsAttended ?? 0) > 0) n += 1;
+  if ((o.quizzesPassed ?? 0) > 0) n += 1;
+  if ((o.missionsApproved ?? 0) > 0) n += 1;
   if (o.recosAccepted > 0) n += 1;
   if (o.recosIgnored > 0) n += 1;
   if (o.mentoringRequested) n += 1;
@@ -111,13 +118,23 @@ export function buildLayeredProfile(
   const observedConfidence: ObservedConfidence =
     signalCount === 0 ? 0 : signalCount >= 3 ? 1 : 0.5;
 
+  // Preuves VALIDÉES uniquement : un RSVP ou un clic ne fait jamais monter
+  // de niveau ni ne déplace l'affinité de domaine.
+  //
+  // `competenciesValidated` est une PROJECTION des mêmes sources (une preuve
+  // de compétence est créée par un livrable/quiz/mission déjà compté ici) :
+  // l'inclure reviendrait à compter deux fois la même activité. Elle sert au
+  // domaine dominant, jamais au seuil de niveau.
+  const validatedCompletions =
+    observed.workshopsCompleted +
+    (observed.quizzesPassed ?? 0) +
+    (observed.missionsApproved ?? 0);
+  const verifiedActivity = validatedCompletions + (observed.eventsAttended ?? 0);
+
   const baseLevel: Level = declared.level ?? "beginner";
   let effectiveLevel: Level = baseLevel;
   let levelUpgradeSuggested = false;
-  if (
-    observed.workshopsCompleted >= COMPLETIONS_FOR_UPGRADE &&
-    baseLevel !== "advanced"
-  ) {
+  if (validatedCompletions >= COMPLETIONS_FOR_UPGRADE && baseLevel !== "advanced") {
     effectiveLevel = LEVELS[LEVELS.indexOf(baseLevel) + 1];
     levelUpgradeSuggested = true;
   }
@@ -125,8 +142,7 @@ export function buildLayeredProfile(
   let domainAffinityShift: Domain | null = null;
   const candidate = observed.observedDominantDomain;
   if (
-    observed.eventsJoined + observed.workshopsStarted >=
-      ACTIVITY_FOR_DOMAIN_SHIFT &&
+    verifiedActivity >= ACTIVITY_FOR_DOMAIN_SHIFT &&
     candidate !== undefined &&
     (VALID_DOMAINS as string[]).includes(candidate) &&
     candidate !== declared.primaryDomain
@@ -135,6 +151,19 @@ export function buildLayeredProfile(
   }
 
   const explanations: string[] = [empty ? "observed:empty" : "observed:present"];
+  explanations.push(`factor:validated-completions=${validatedCompletions}`);
+  if (observed.eventsJoined > 0) {
+    explanations.push(`factor:rsvp-unverified=${observed.eventsJoined}`);
+  }
+  if (candidate !== undefined) {
+    explanations.push(`factor:domain-activity=${candidate}`);
+  }
+  if ((observed.competenciesValidated ?? 0) > 0) {
+    // Projection des sources déjà comptées : informative, pas additive.
+    explanations.push(
+      `factor:competencies-projection=${observed.competenciesValidated}`,
+    );
+  }
   if (levelUpgradeSuggested) explanations.push("level:upgrade-suggested");
   if (domainAffinityShift !== null) explanations.push("domain:affinity-shift");
   if (declared.mentoringInterest === "no" && observed.mentoringRequested) {

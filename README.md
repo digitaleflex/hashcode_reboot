@@ -2,15 +2,18 @@
 
 Plateforme d'onboarding communautaire HASHCODE : landing → profiling guidé →
 carte de profil générée → branchement (accès WhatsApp immédiat ou invitation
-manuelle) → dashboard admin. Construit pour être déployé sur **Vercel** avec
-**PostgreSQL natif (docker)**.
+manuelle) → espace membre (dashboard, ateliers, missions, mentorat) et espace
+admin. Déployable sur **Vercel** ou en **Docker/VPS** avec **PostgreSQL**.
+
+> Inventaire complet des pages et API : [`docs/inventaire-pages-api.md`](docs/inventaire-pages-api.md)
+> (généré par `npm run inventory:routes`).
 
 ## Stack
 
 - **Next.js 16** (App Router) + TypeScript + Tailwind CSS 4 + shadcn/ui
 - **Prisma 6** + **PostgreSQL**
 - **Resend** (emails transactionnels, API HTTP directe, sans SDK)
-- Zustand, TanStack Query/Table, Zod
+- Zustand, TanStack Query, Zod
 - **nextjs-toploader** (barre de progression lime)
 - Package manager : **Bun** (lockfile `bun.lock`)
 
@@ -22,8 +25,8 @@ recommandée pour le local).
 ```bash
 bun install
 cp .env.example .env   # puis renseigner les valeurs (voir ci-dessous)
-bunx prisma migrate dev --name init   # première fois seulement
-bun run dev            # http://localhost:3000
+bunx prisma migrate deploy   # applique les migrations existantes
+bun run dev                 # http://localhost:3000
 ```
 
 ## Variables d'environnement
@@ -34,7 +37,8 @@ Noms lus par le code, dans l'ordre d'importance :
 | Variable | Usage |
 |---|---|
 | `DATABASE_URL` | Connexion Postgres (runtime et migrations CLI). Fournie par la stack Docker, à partir de `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` |
-| `Member.adminRole` (en base) | Rôle admin : `operator` (accès complet), `viewer` (lecture seule), `null` = pas admin. **Fail-closed** : `null` = aucun accès. Posé via `scripts/ensure-admin.ts` |
+| `BETTER_AUTH_SECRET` | Secret de signature des sessions Better Auth (membre + 2FA) |
+| `ADMIN_REQUIRE_2FA` | `=1` pour forcer la 2FA TOTP des operators (désactivé par défaut) |
 | `NEXT_PUBLIC_WHATSAPP_URL` | Lien communauté WhatsApp côté client (requis, aucune valeur en dur) |
 | `WHATSAPP_URL` | Idem, côté serveur (prioritaire sur la précédente, aucune valeur en dur) |
 | `RESEND_API_KEY` / `EMAIL_FROM` | Envoi + vérification Resend |
@@ -45,6 +49,10 @@ Noms lus par le code, dans l'ordre d'importance :
 | `PRISMA_LOG_QUERIES` | `=1` pour réactiver les logs `prisma:query` (silencieux par défaut) |
 | `TESTING` | `=1` pour activer le guard anti-écriture (tests d'intégration uniquement) |
 
+> Le rôle admin n'est pas une variable d'environnement : il vit en base dans
+> `Member.adminRole` (`operator`, `viewer` ou `null`), posé via
+> `scripts/ensure-admin.ts` ou depuis l'UI admin.
+
 ## Scripts
 
 | Commande | Effet |
@@ -53,8 +61,11 @@ Noms lus par le code, dans l'ordre d'importance :
 | `bun run build` | Build + copie standalone cross-platform |
 | `bun run vercel-build` | `prisma generate && prisma migrate deploy && next build` (Vercel) |
 | `bun run lint` | ESLint (doit rester vert) |
-| `bun run test:unit` | Tests unitaires (86 tests: auth, rate-limit, OTP, magic-links, open-redirect, AuditLog) |
-| `bun run test:integration` | Tests d'intégration (29 tests: auth flow, endpoints read-only, notify-count, audit-log, activity) |
+| `bun run test:unit` | Tests unitaires (auth, rate-limit, OTP, magic-links, open-redirect, AuditLog, gardes admin…) |
+| `bun run test:integration` | Tests d'intégration read-only (auth flow, endpoints, audit-log, activity) |
+| `bun run test:e2e` | Playwright (voir `playwright.config.ts`) |
+| `bun run inventory:routes` | Régénère `docs/inventaire-pages-api.md` |
+| `bun run validate` | `typecheck` + `lint` + tests unitaires + rôles admin + mentorat + parrainage |
 | `bun run typecheck` | `tsc --noEmit` (0 erreur attendue) |
 | `bun run db:generate` | Régénère le client Prisma |
 | `bun run db:migrate` | `prisma migrate dev` (jamais en prod) |
@@ -62,54 +73,41 @@ Noms lus par le code, dans l'ordre d'importance :
 
 ## Routes
 
-- `/` — tout le parcours utilisateur (landing → profiling → profil →
-  bienvenue/branches). Admin intégrable via `?admin=1`.
-- `/admin` — dashboard admin (connexion OTP via `/login?next=/admin`, même garde serveur que `?admin=1`).
-- `/api/health` — public : `{ status: ok|degraded|down, checks: {db, mail,
-  routes} }`, 200 sauf DB down → 503.
-- `/api/cron/keepalive` — `SELECT 1`, protégé par `CRON_SECRET`.
-- API métier : `members` (GET liste admin / POST inscription),
-  `members/[id]` (GET/PATCH/DELETE), `members/[id]/invite`, `members/[id]/share`
-  (public, lien par id non devinable), `members/bulk`, `members/import` (CSV),
-  `stats`, `stats/cohort`, `analytics`, `email-stats`,
-  `export` (CSV), `export/json`, `check-email`, `community/count`,
-  `verify-email` (lien magique 1-clic), `auth/request-magic-link|verify-otp|logout`,
-  `account/me`, `account/profile`, `events` (GET mixte / POST operator),
-  `events/[id]` (GET/PATCH/DELETE), `events/[id]/rsvp` (POST/DELETE membre),
-  `events/notify-count` (GET admin, compteur pré-envoi notification),
-  `account/phone` (POST public, remplissage unique WhatsApp post-inscription),
-  `profiling/draft` (brouillons anti-abandon),
-  `admin/login|logout|verify|activity|audit-log|keys|blacklist|test-email|announce-dashboard`,
-  `webhooks/resend` (bounced/complained/suppressed → blacklist, engagement → analytics),
-  `cron/relance` (drafts >24h, lot 50), `cron/keepalive` (`SELECT 1`).
+Inventaire exhaustif (pages par rôle, API par domaine) :
+[`docs/inventaire-pages-api.md`](docs/inventaire-pages-api.md).
 
+- `/` — landing + profiling ; `/login` → `/verify-otp` → dashboard.
+- `/dashboard/*` — espace membre (profil, agenda, ateliers, missions, mentorat, parrainage, récompenses).
+- `/admin/*` — espace admin : session membre + `Member.adminRole` (operator/viewer).
+- `/api/health` — public : `{ status: ok|degraded|down, checks: {db, mail, routes} }`, 200 sauf DB down → 503.
+- `/api/cron/keepalive` — `SELECT 1`, protégé par `CRON_SECRET`.
 Conventions : erreurs FR (`{ error }`), 400/401/404/422/429/503, `Retry-After`
 sur 429, exports plafonnés à 2000 lignes (`X-Export-Truncated`).
 
 ## Admin
 
-Connexion **par code OTP** (Better Auth `emailOTP`, `/login` → `/verify-otp`),
-puis cookie de session `better-auth.session_token` HttpOnly. Accès déterminé
-par la colonne `Member.adminRole` (`operator` = accès complet, `viewer` =
-lecture seule, `null` = pas admin), fail-closed : rôle absent ou inconnu =
-aucun accès. Rôle `operator` seul en écriture + CSRF same-origin sur les
-mutations. Fonctionnalités : stats (+cohorte, funnel, engagement email),
-recherche, filtres cliquables, notes internes, actions groupées
-(valider/inviter/waitlist/rejeter/supprimer), invitation (message copiable),
-import CSV, export CSV/JSON filtré (audité), blacklist (manuelle + auto via
-webhooks Resend et soft-delete), rotation des clés (`keys`), journal d'audit
-(`audit-log`, sidebar « Audit »), journal d'activité temps réel, pilotage
-agenda (CRUD événements + renotification), annonce dashboard par lots,
-envoi d'emails de test (welcome/invitation), validation partagée des events
-(`lib/events-validation.ts`), audit trail (`event.create/update/delete/notify`).
+Connexion **par code OTP membre** (Better Auth `emailOTP`, `/login` →
+`/verify-otp`), puis cookie de session `better-auth.session_token` HttpOnly.
+Accès déterminé par `Member.adminRole` (`operator` = accès complet, `viewer` =
+lecture seule, `null` = pas admin), fail-closed. `operator` seul en écriture +
+CSRF same-origin sur les mutations. **2FA TOTP** disponible (`/admin/setup-2fa`),
+forçable pour les operators via `ADMIN_REQUIRE_2FA=1`, avec récupération par un
+autre operator (`/api/admin/admins/reset-2fa`).
+
+Domaines couverts : membres (stats, recherche, filtres, notes, actions
+groupées, import/export, blacklist), événements, ateliers, missions, mentorat,
+segments, récompenses, templates email, journal d'audit et d'activité. Voir
+[`docs/auth-admin.md`](docs/auth-admin.md) et
+[`docs/admin-authorization-matrix.md`](docs/admin-authorization-matrix.md).
 
 ## Mails (Resend primaire + Brevo fallback)
 
-`src/lib/mail.ts` — 11 templates (welcome, invitation WhatsApp, waitlist,
-engagement, vérification 1-clic 24h, relance abandon 24h+, OTP connexion 15min,
-changement de statut, invitation dashboard 72h, notification événement),
-coquille commune (table 600px, CSS inline, préheader). `sendEmail` ne lève
-jamais, timeout 8s, fallback Brevo sur 429 (opt-in `BREVO_FALLBACK_ON_429`).
+`src/lib/email/transport.ts` (routage Resend/Brevo) +
+`src/lib/email/builders.ts` (templates : welcome, invitation, waitlist,
+engagement, vérification, relance, OTP, changement de statut, événements,
+mentorat, parrainage…), coquille commune `src/lib/email-templates/shell.ts`
+(table 600px, CSS inline, préheader). `sendEmail` ne lève jamais, timeout 8s,
+fallback Brevo sur 429 (opt-in `BREVO_FALLBACK_ON_429`).
 `POST /api/admin/test-email` (operator, Zod) pour tester.
 `POST /api/webhooks/resend` (signature Svix + anti-replay 5min, fail-closed
 en prod) : bounces/complaints/suppressions → blacklist + `EmailEvent`,
@@ -118,20 +116,21 @@ delivered/opened/clicked → analytics. `GET /api/health` vérifie la clé via
 
 ## Espace membre
 
-Connexion par OTP 6 chiffres (`/login` → `/verify-otp`, 3 essais max,
-anti-énumération) ou lien magique 1-clic, session `hashcode_session` 30j
-(sliding window, refresh DB >1h uniquement). Pages : `/account` (redirect
-vers `/dashboard/settings`), `/dashboard` (statut, profil, prochaines étapes,
-agenda), `/dashboard/agenda` (RSVP going/maybe/cancelled, contrôle capacité),
-`/dashboard/profile` (vitrine + partage public `/profile/[id]`),
-`/dashboard/settings` (coordonnées, email, WhatsApp). Voir
-`docs/espace-membre.md` pour le détail complet, et
-`docs/interface-utilisateur.md` pour l'inventaire exhaustif de toute l'interface
-utilisateur (landing, profilage, auth, événements, dashboard).
-Middleware Edge : cookie name inline (`hashcode_session`), aucune dépendance
-lourde (pas de Prisma/DB dans le bundle Edge). Validation réelle via
-`getSession()` dans les API routes. Guard `TESTING=1` sur toutes les routes
-d'écriture (`src/lib/test-guard.ts`) — empêche les writes en test/integration.
+Connexion par OTP 6 chiffres (`/login` → `/verify-otp`, anti-énumération),
+lien magique 1-clic ou Google OAuth ; session Better Auth
+`better-auth.session_token` (30 j, sliding). Pages principales : `/account`
+(redirect vers `/dashboard/settings`), `/dashboard` (statut, orientation,
+prochaines étapes, agenda), `/dashboard/agenda` (RSVP), `/dashboard/profile`
+(vitrine + partage public `/profile/[id]`), `/dashboard/settings`,
+`/dashboard/ateliers`, `/dashboard/missions`, `/dashboard/mentoring`,
+`/dashboard/referral`, `/dashboard/rewards`. Voir
+[`docs/espace-membre.md`](docs/espace-membre.md) et l'inventaire
+[`docs/inventaire-pages-api.md`](docs/inventaire-pages-api.md).
+
+Proxy Edge (`src/proxy-guard.ts`) : vérifie la présence du cookie de session,
+sans dépendance lourde (pas de Prisma/DB dans le bundle Edge). Validation
+réelle via `getSession()` dans les API routes et layouts serveur. Guard
+`TESTING=1` sur les routes d'écriture (`src/lib/test-guard.ts`).
 
 ## Santé & keepalive
 
@@ -171,22 +170,21 @@ remplir le numéro (remplissage unique, via `POST /api/account/phone`).
 **Problème résolu :** les tests d'intégration tournent contre la base de
 production (pas de base dev séparée). Pour éviter la pollution :
 
-1. **`src/lib/test-guard.ts`** — guard `blockIfTesting()` sur 14 handlers
+1. **`src/lib/test-guard.ts`** — guard `blockIfTesting()` sur les handlers
    d'écriture (POST/PATCH/DELETE). Retourne 403 quand `TESTING=1`.
-2. **Tests intégration read-only** — aucun POST ne crée de données en base.
-   Seuls les GET/verify/logout sont testés.
+2. **Tests intégration read-only** — les écritures restent supprimées ou
+   nettoyées ; la base éphémère de la CI est utilisée pour les tests
+   d'intégration.
 3. **Usage :** `TESTING=1 node --test tests/integration.test.cjs`
 
-Routes protégées : `events` (POST), `events/[id]` (PATCH, DELETE),
-`events/[id]/rsvp` (POST, DELETE), `members` (POST), `members/[id]` (PATCH, DELETE),
-`members/[id]/invite` (POST), `members/import` (POST), `members/bulk` (POST),
-`analytics` (POST), `account/phone` (POST), `account/profile` (PATCH).
+La liste à jour des routes vit dans `docs/inventaire-pages-api.md` ; les
+garde-fous admin sont détaillés dans `docs/admin-authorization-matrix.md`.
 
 ## Limites connues (V1)
 
-- Auth admin = code OTP (Better Auth `emailOTP`) + rôle nominatif
-  `Member.adminRole` (`viewer`/`operator`) — pas de mot de passe, pas de
-  passcode partagé.
+- Auth admin = code OTP membre (Better Auth `emailOTP`) + `Member.adminRole`
+  (`viewer`/`operator`), avec 2FA TOTP optionnelle et forçage operator
+  activable (`ADMIN_REQUIRE_2FA=1`). Pas de mot de passe ni de passcode partagé.
 - Rate-limit Upstash Redis + fallback mémoire (par isolate en dégradé).
 - Exports plafonnés (2000 lignes, `X-Export-Truncated`), sans streaming.
 - Notifications événement : email uniquement, ciblage domaine/niveau
@@ -198,20 +196,17 @@ Routes protégées : `events` (POST), `events/[id]` (PATCH, DELETE),
 ## Structure
 
 ```
-src/app/            pages (/, /login, /verify-otp, /verify-email, /profile/[id],
+src/app/            pages (/[locale] : /, /login, /verify-*, /profile/[id],
                     /account, /dashboard/*, /admin/*) + routes /api/*
                     + loading.tsx (fallback global, dashboard, admin)
-src/components/     brand/ (logo SVG), reboot/ (landing, profiling-flow, welcome,
-                    profile, admin/*), ui/ (shadcn)
-src/lib/            db, admin-auth (+roles/CSRF), admin-audit, account-auth/otp/data,
-                    blacklist, mail (Resend+Brevo), rate-limit (Redis+mémoire),
-                    verify-email, analytics, health, logging, profiling/,
-                    events-validation (validateEventCreate/Patch + notifyWhere),
-                    test-guard (blockIfTesting pour routes d'écriture)
+src/components/     brand/, reboot/ (landing, profiling, dashboard, admin/*),
+                    auth/, ui/ (shadcn)
+src/lib/            db, admin-auth (+roles/CSRF/audit), account-auth/otp/data,
+                    blacklist, email/ (transport + builders), rate-limit,
+                    orientation/, profiling/, workshops/, mentoring-*,
+                    events-validation, test-guard, analytics, health
 prisma/             schema.prisma (Postgres) + migrations/
-scripts/            test-email-services.mjs,
-                    import-blacklist-from-soft-deleted.mjs
-tests/              unit.test.cjs (86), magic-link.test.cjs (17),
-                    event-validation.test.cjs (17),
-                    integration.test.cjs (29, read-only, safe for prod DB)
+scripts/            inventory-routes.mjs, ensure-admin.ts, migrate.ts,
+                    generate-crontab.ts, import-*.mjs, collect-email-metrics.ts
+tests/              unitaires (*.test.cjs/ts), intégration read-only, e2e/ Playwright
 ```

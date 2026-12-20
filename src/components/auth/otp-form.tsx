@@ -139,9 +139,15 @@ export function OtpForm({
       setInfo(null);
       setLoading(true);
       try {
-        const { error: err } = await authClient.signIn.emailOtp({ email, otp: code });
+        const { data, error: err } = await authClient.signIn.emailOtp({ email, otp: code });
 
         if (!err) {
+          // 2FA active : Better Auth exige un second facteur avant d'ouvrir
+          // la session. On route vers la saisie du code TOTP.
+          if ((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
+            router.push(`/verify-2fa?next=${encodeURIComponent(next)}`);
+            return;
+          }
           setSuccess(true);
           // Confirmation très brève puis redirection : l'utilisateur voit que
           // c'est passé, sans avoir à deviner si ça a fonctionné.

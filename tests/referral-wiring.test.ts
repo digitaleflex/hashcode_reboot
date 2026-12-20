@@ -84,10 +84,17 @@ describe("déclencheurs d'attribution", () => {
 });
 
 describe("échange de récompenses (atomicité)", () => {
-  const src = read("src/app/api/rewards/exchange/route.ts");
+  // La logique métier vit dans le service (testable), la route ne fait que
+  // l'appeler : on vérifie les invariants là où ils sont implémentés.
+  const route = read("src/app/api/rewards/exchange/route.ts");
+  const src = read("src/lib/rewards.ts");
+
+  test("la route délègue au service transactionnel", () => {
+    assert.ok(route.includes("exchangeReward"));
+  });
 
   test("verrou de la ligne membre AVANT la lecture du solde", () => {
-    const lock = indexOfOrFail(src, 'FOR UPDATE', "verrou membre");
+    const lock = indexOfOrFail(src, "FOR UPDATE", "verrou membre");
     const balance = indexOfOrFail(src, "tx.pointsLedger.aggregate", "lecture solde");
     assert.ok(lock < balance, "le solde doit être lu sous verrou");
     assert.ok(src.includes('"Member"'));

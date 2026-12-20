@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminRole, getAdminIdentity, checkCSRF } from "@/lib/admin-auth";
 import { canChangeAdminRole, canRevokeAdmin, normalizeAdminRole } from "@/lib/admin-roles";
+import { rateLimit, rateKey } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -25,32 +26,17 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const [members, invitations] = await Promise.all([
-      db.member.findMany({
-        where: { adminRole: { not: null }, deletedAt: null },
-        select: {
-          id: true,
-          email: true,
-          firstName: true,
-          adminRole: true,
-          createdAt: true,
-        },
-        orderBy: [{ createdAt: "asc" }],
-      }),
-      db.adminInvitation.findMany({
-        where: { acceptedAt: null },
-        select: {
-          id: true,
-          email: true,
-          name: true,
-          role: true,
-          expiresAt: true,
-          invitedBy: true,
-          createdAt: true,
-        },
-        orderBy: [{ createdAt: "desc" }],
-      }),
-    ]);
+    const members = await db.member.findMany({
+      where: { adminRole: { not: null }, deletedAt: null },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        adminRole: true,
+        createdAt: true,
+      },
+      orderBy: [{ createdAt: "asc" }],
+    });
 
     // Sessions Better Auth actives + dernière connexion, par email.
     const emails = members.map((m) => m.email.toLowerCase());
@@ -59,6 +45,7 @@ export async function GET(req: NextRequest) {
           where: { email: { in: emails } },
           select: {
             email: true,
+            twoFactorEnabled: true,
             sessions: {
               where: { expiresAt: { gt: new Date() } },
               select: { createdAt: true },
@@ -67,12 +54,13 @@ export async function GET(req: NextRequest) {
           },
         })
       : [];
-    const sessionsByEmail = new Map(users.map((u) => [u.email.toLowerCase(), u.sessions]));
+    const usersByEmail = new Map(users.map((u) => [u.email.toLowerCase(), u]));
 
     const admins = members.flatMap((m) => {
       const role = normalizeAdminRole(m.adminRole);
       if (!role) return [];
-      const sessions = sessionsByEmail.get(m.email.toLowerCase()) ?? [];
+      const user = usersByEmail.get(m.email.toLowerCase());
+      const sessions = user?.sessions ?? [];
       return [
         {
           id: m.id,
@@ -80,7 +68,7 @@ export async function GET(req: NextRequest) {
           name: m.firstName || null,
           role,
           banned: false,
-          twoFactorEnabled: false,
+          twoFactorEnabled: Boolean(user?.twoFactorEnabled),
           lastSignInAt: sessions[0]?.createdAt.toISOString() ?? null,
           createdAt: m.createdAt.toISOString(),
           createdBy: null,
@@ -89,19 +77,7 @@ export async function GET(req: NextRequest) {
       ];
     });
 
-    return NextResponse.json({
-      ok: true,
-      admins,
-      invitations: invitations.map((i) => ({
-        id: i.id,
-        email: i.email,
-        name: i.name,
-        role: i.role,
-        expiresAt: i.expiresAt.toISOString(),
-        invitedBy: i.invitedBy,
-        createdAt: i.createdAt.toISOString(),
-      })),
-    });
+    return NextResponse.json({ ok: true, admins });
   } catch {
     return NextResponse.json({ error: "INTERNAL" }, { status: 500 });
   }
@@ -121,6 +97,13 @@ export async function PATCH(req: NextRequest) {
   }
   if (!(await requireAdminRole(req, "operator"))) {
     return NextResponse.json({ error: "FORBIDDEN", code: "FORBIDDEN" }, { status: 403 });
+  }
+  const rl = await rateLimit(`admin-role-write:${rateKey(req)}`, {
+    capacity: 20,
+    windowMs: 600_000,
+  });
+  if (!rl.ok) {
+    return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
   }
 
   const body = (await req.json().catch(() => null)) as {
@@ -167,20 +150,25 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: guard.reason, code: guard.reason }, { status: 409 });
     }
 
-    await db.member.update({
-      where: { id: target.id },
-      data: { adminRole: nextRole },
-    });
-
-    await db.auditLog.create({
-      data: {
-        actor,
-        action: "admin.role-change",
-        entityType: "member",
-        entityId: target.id,
-        metadata: JSON.stringify({ from: currentRole, to: nextRole }),
-      },
-    });
+    // Transaction : jamais de changement de rôle sans trace d'audit.
+    await db.$transaction([
+      db.member.update({
+        where: { id: target.id },
+        data: { adminRole: nextRole },
+      }),
+      db.auditLog.create({
+        data: {
+          actor,
+          action: "admin.role-change",
+          entityType: "member",
+          entityId: target.id,
+          metadata: JSON.stringify({ from: currentRole, to: nextRole }),
+        },
+      }),
+      // Un changement de rôle prend effet immédiatement : les sessions
+      // existantes de la personne sont révoquées (re-login OTP).
+      db.session.deleteMany({ where: { user: { email: target.email } } }),
+    ]);
 
     return NextResponse.json({ ok: true, id: target.id, role: nextRole });
   } catch {
@@ -195,6 +183,13 @@ export async function DELETE(req: NextRequest) {
   }
   if (!(await requireAdminRole(req, "operator"))) {
     return NextResponse.json({ error: "FORBIDDEN", code: "FORBIDDEN" }, { status: 403 });
+  }
+  const rl = await rateLimit(`admin-role-write:${rateKey(req)}`, {
+    capacity: 20,
+    windowMs: 600_000,
+  });
+  if (!rl.ok) {
+    return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
   }
 
   const id = req.nextUrl.searchParams.get("id");
@@ -229,20 +224,23 @@ export async function DELETE(req: NextRequest) {
 
     // Le membre garde son compte : seul l'accès admin est retiré. Le rôle est
     // relu en base à chaque requête admin, l'effet est donc immédiat.
-    await db.member.update({
-      where: { id: target.id },
-      data: { adminRole: null },
-    });
-
-    await db.auditLog.create({
-      data: {
-        actor,
-        action: "admin.revoke",
-        entityType: "member",
-        entityId: target.id,
-        metadata: JSON.stringify({ email: target.email, role: currentRole }),
-      },
-    });
+    // Transaction : jamais de révocation sans trace d'audit.
+    await db.$transaction([
+      db.member.update({
+        where: { id: target.id },
+        data: { adminRole: null },
+      }),
+      db.auditLog.create({
+        data: {
+          actor,
+          action: "admin.revoke",
+          entityType: "member",
+          entityId: target.id,
+          metadata: JSON.stringify({ email: target.email, role: currentRole }),
+        },
+      }),
+      db.session.deleteMany({ where: { user: { email: target.email } } }),
+    ]);
 
     return NextResponse.json({ ok: true, id: target.id });
   } catch {

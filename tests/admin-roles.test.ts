@@ -14,10 +14,12 @@ import assert from "node:assert/strict";
 
 import {
   normalizeAdminRole,
+  hasAdminPermission,
   isPublicAdminPath,
   PUBLIC_ADMIN_PATHS,
   canRevokeAdmin,
   canChangeAdminRole,
+  requiresTwoFactorSetup,
 } from "../src/lib/admin-roles";
 
 describe("normalizeAdminRole (fail-closed)", () => {
@@ -40,6 +42,23 @@ describe("normalizeAdminRole (fail-closed)", () => {
     assert.equal(normalizeAdminRole(42), null);
     assert.equal(normalizeAdminRole({ role: "operator" }), null);
     assert.equal(normalizeAdminRole(["operator"]), null);
+  });
+});
+
+describe("hasAdminPermission (matrice rôle × ressource)", () => {
+  test("anonyme / membre non admin : aucun accès", () => {
+    assert.equal(hasAdminPermission(null, "viewer"), false);
+    assert.equal(hasAdminPermission(undefined, "operator"), false);
+  });
+
+  test("viewer : lecture seule, jamais d'écriture", () => {
+    assert.equal(hasAdminPermission("viewer", "viewer"), true);
+    assert.equal(hasAdminPermission("viewer", "operator"), false);
+  });
+
+  test("operator : accès complet (lecture + écriture)", () => {
+    assert.equal(hasAdminPermission("operator", "viewer"), true);
+    assert.equal(hasAdminPermission("operator", "operator"), true);
   });
 });
 
@@ -66,6 +85,40 @@ describe("isPublicAdminPath (source unique proxy ↔ layout)", () => {
   test("la liste exportée contient exactement le redirecteur", () => {
     assert.equal(PUBLIC_ADMIN_PATHS.length, 1);
     assert.deepEqual([...PUBLIC_ADMIN_PATHS], ["/admin/login"]);
+  });
+});
+
+describe("requiresTwoFactorSetup", () => {
+  test("forçage désactivé : jamais de redirection", () => {
+    assert.equal(
+      requiresTwoFactorSetup({ role: "operator", twoFactorEnabled: false, enforce: false }),
+      false,
+    );
+  });
+
+  test("operator sans 2FA, forçage actif : enrôlement requis", () => {
+    assert.equal(
+      requiresTwoFactorSetup({ role: "operator", twoFactorEnabled: false, enforce: true }),
+      true,
+    );
+  });
+
+  test("operator avec 2FA : rien à faire", () => {
+    assert.equal(
+      requiresTwoFactorSetup({ role: "operator", twoFactorEnabled: true, enforce: true }),
+      false,
+    );
+  });
+
+  test("viewer / anonyme : jamais forcés", () => {
+    assert.equal(
+      requiresTwoFactorSetup({ role: "viewer", twoFactorEnabled: false, enforce: true }),
+      false,
+    );
+    assert.equal(
+      requiresTwoFactorSetup({ role: null, twoFactorEnabled: false, enforce: true }),
+      false,
+    );
   });
 });
 

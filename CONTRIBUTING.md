@@ -2,14 +2,15 @@
 
 ## Stack technique
 
-- **Framework** : Next.js 15 (App Router, React 19, Turbopack)
+- **Framework** : Next.js 16 (App Router, React 19, Turbopack)
 - **Langue** : TypeScript strict (`tsc --noEmit` en CI)
 - **Styling** : Tailwind CSS v4 + CSS variables (design tokens)
-- **Auth** : Better Auth (email/password, magic link, 2FA TOTP)
-- **i18n** : `next-intl` v3 (fr/en, locale routing)
+- **Auth** : Better Auth (OTP email membre, Google OAuth, 2FA TOTP) +
+  `Member.adminRole` pour l'espace admin
+- **i18n** : `next-intl` (routing par locale ; FR actif, EN préparé)
 - **DB** : PostgreSQL + Prisma ORM
 - **Email** : Resend + Brevo (deliverability monitoring)
-- **Tests** : Vitest (unit), Playwright (E2E)
+- **Tests** : `node:test` + `tsx` (unitaires), Playwright (E2E)
 - **CI/CD** : GitHub Actions
 
 ## Démarrage rapide
@@ -19,12 +20,11 @@
 npm ci
 
 # 2. Variables d'environnement
-cp .env.example .env.local
-# Éditer .env.local (DATABASE_URL, BETTER_AUTH_SECRET, RESEND_KEY, etc.)
+cp .env.example .env
+# Éditer .env (DATABASE_URL, BETTER_AUTH_SECRET, RESEND_KEY, etc.)
 
 # 3. Base de données
-npx prisma migrate dev
-npm run db:seed          # ou npx tsx scripts/seed-workshops.ts
+npx prisma migrate deploy
 
 # 4. Dev server (Turbopack)
 npm run dev
@@ -32,7 +32,7 @@ npm run dev
 # 5. Vérifications
 npm run typecheck        # tsc --noEmit
 npm run lint             # eslint
-npm run test             # vitest
+npm run test:unit        # node:test
 npm run test:e2e         # playwright
 ```
 
@@ -58,17 +58,27 @@ src/
 │   ├── utils/              # Helpers (cn, dates, etc.)
 │   └── auth/               # Config Better Auth
 ├── i18n/                   # Config next-intl (routing, request)
-├── middleware.ts           # Auth + i18n middleware
+├── middleware.ts           # Entrée Edge → proxy-guard.ts (auth + i18n)
 messages/
-├── fr.json                 # Messages FR (source)
-└── en.json                 # Messages EN
+└── fr.json                 # Messages FR (source ; EN non livré)
 scripts/
-├── seed-workshops.ts       # Seed ateliers/sessions/quizzes
+├── inventory-routes.mjs    # Génère docs/inventaire-pages-api.md
+├── seed-competencies.ts    # Seed du référentiel de compétences
 └── check-messages.mjs      # Validation i18n
 docs/
+├── inventaire-pages-api.md # Pages/API générées
 ├── i18n.md                 # Doc internationale
 └── adr/                    # Architecture Decision Records
 ```
+
+## Documentation
+
+- `README.md` décrit l'architecture **actuelle** ; les fichiers `audit-*`,
+  `*-2026-*` et `inventaire-reste-a-faire-*` sont **historiques**.
+- Après ajout/suppression d'une page ou d'une route API :
+  `npm run inventory:routes` (met à jour `docs/inventaire-pages-api.md`).
+- `npm run inventory:routes:check` échoue si l'inventaire est périmé.
+- Auth admin : `docs/auth-admin.md` + `docs/admin-authorization-matrix.md`.
 
 ## Conventions de code
 
@@ -99,7 +109,7 @@ docs/
 
 ### Base de données
 - Migrations Prisma : `npx prisma migrate dev --name <desc>`
-- Seed : `npx tsx scripts/seed-workshops.ts`
+- Seed : scripts dédiés (ex. `npm run seed:competencies`)
 - Pas de raw SQL sauf migration complexe
 
 ## Workflow Git
@@ -139,7 +149,7 @@ docs(i18n): add contributor guide for translations
 - Titre = commit conventionnel (squash merge)
 - Description : quoi, pourquoi, comment tester
 - Checks obligatoires : typecheck, lint, test, build, e2e
-- Review : 1 approbation minimum
+- Review : 0 approbation formelle par défaut (équipe restreinte), mais PR obligatoire et conversations résolues
 
 ### État du lint (2026-10-18)
 
@@ -184,40 +194,40 @@ client-side, alors qu'il relève d'un redirect serveur.
 
 ## Tests
 
-### Unit (Vitest)
+### Unitaires (`node:test` + `tsx`)
 ```bash
-npm run test              # watch
-npm run test:run          # single run
-npm run test:coverage     # coverage report
+npm run test:unit         # suite CJS principale
+npm run test:admin-roles  # tests TS via tsx
+npm run test:mentoring
+npm run test:referral
 ```
-- Fichiers : `*.test.ts` / `*.test.tsx` à côté du code
-- Mock Prisma avec `vitest-mock-extended`
-- Test helpers dans `test/utils/`
+- Fichiers : `tests/*.test.cjs` et `tests/*.test.ts`
+- Pas de mock Prisma global : logique pure privilégiée, intégration read-only
+  séparée (`npm run test:integration`).
 
 ### E2E (Playwright)
 ```bash
-npm run test:e2e          # headless
+npm run test:e2e          # headless (chromium)
 npm run test:e2e:ui       # UI mode
 ```
-- Fichiers : `e2e/**/*.spec.ts`
-- Fixtures : `e2e/fixtures/`
-- Config : `playwright.config.ts` (chromium, firefox, webkit)
+- Fichiers : `tests/e2e/**/*.spec.ts`
+- Fixtures : `tests/e2e/fixtures/`
+- Config : `playwright.config.ts` (projet chromium)
 
 ## Ajouter une traduction
 
 1. Trouver le namespace (ex: `dashboard.ateliers.session`)
 2. Ajouter clé dans `messages/fr.json`
-3. Traduire dans `messages/en.json`
+3. Traduire dans le fichier de messages de la locale cible (EN non livré aujourd'hui)
 4. Utiliser `t('dashboard.ateliers.session.maCle')`
 5. `node scripts/check-messages.mjs` → doit passer
 6. `npm run typecheck` → doit passer
 
 ## Ajouter un atelier (workshop)
 
-1. `scripts/seed-workshops.ts` : ajouter objet dans `workshops[]`
-2. Structure : `weeks[]` → `sessions[]` → `activities[]` + `deliverable` + `quiz`
-3. `npm run db:seed` (ou `npx tsx scripts/seed-workshops.ts`)
-4. Vérifier : `/dashboard/ateliers/<slug>` affiche le parcours
+1. Créer les données via Prisma ou l'UI admin (`/admin/ateliers`).
+2. Structure : `weeks[]` → `sessions[]` → `activities[]` + `deliverable` + `quiz`.
+3. Vérifier : `/dashboard/ateliers/<slug>` affiche le parcours.
 
 ## Variables d'environnement requises
 
@@ -229,7 +239,10 @@ npm run test:e2e:ui       # UI mode
 | `RESEND_API_KEY` | Emails transactionnels | ✅ |
 | `BREVO_API_KEY` | Emails marketing/deliverability | ✅ |
 | `NEXT_PUBLIC_APP_URL` | URL publique pour liens emails | ✅ |
-| `Member.adminRole` (en base) | Rôle admin (`operator` / `viewer`). Fail-closed : `null` = pas admin. Posé via `scripts/ensure-admin.ts` | ✅ |
+
+> Le rôle admin n'est pas une variable d'environnement : il vit dans
+> `Member.adminRole` (`operator`/`viewer`/`null`), posé via
+> `scripts/ensure-admin.ts` ou l'UI admin.
 
 ## Scripts utiles
 
@@ -239,10 +252,11 @@ npm run build             # Production build
 npm run start             # Production server
 npm run typecheck         # tsc --noEmit
 npm run lint              # ESLint
-npm run format            # Prettier
-npm run db:studio         # Prisma Studio
-npm run db:seed           # Seed workshops
-npm run check:i18n        # node scripts/check-messages.mjs
+npm run test:unit         # Tests unitaires
+npm run test:e2e          # Playwright
+npm run inventory:routes  # Régénère l'inventaire pages/API
+npm run db:generate       # Prisma generate
+npm run db:migrate        # Prisma migrate dev
 ```
 
 ## Dépannage courant
@@ -257,10 +271,10 @@ npm run check:i18n        # node scripts/check-messages.mjs
 
 ## Ressources
 
-- [Next.js 15 Docs](https://nextjs.org/docs)
+- [Next.js Docs](https://nextjs.org/docs)
 - [next-intl Docs](https://next-intl-docs.vercel.app/)
 - [Better Auth Docs](https://www.better-auth.com/docs)
 - [Tailwind CSS v4](https://tailwindcss.com/docs)
 - [Prisma ORM](https://www.prisma.io/docs)
 - [Playwright](https://playwright.dev/)
-- [Vitest](https://vitest.dev/)
+- [Node.js Test Runner](https://nodejs.org/api/test.html)

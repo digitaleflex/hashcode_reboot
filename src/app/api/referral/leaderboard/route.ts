@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { unstable_cache } from "next/cache";
 import { getSession } from "@/lib/account-auth";
 import { db } from "@/lib/db";
 import { REFERRAL_POINTS } from "@/lib/referral";
@@ -10,27 +11,50 @@ export const revalidate = 0;
 
 const TOP_N = 10;
 
-/**
- * GET /api/referral/leaderboard — classement des parrains.
- *
- * N'expose que le prénom (jamais l'email) et des compteurs agrégés.
- * Le rang du membre connecté est renvoyé séparément (`me`).
- */
-export async function GET() {
-  try {
-    const session = await getSession();
-    if (!session) throw new AuthError("Non authentifié.", "UNAUTHENTICATED");
-    const memberId = session.member.id;
+type ReferralCount = { memberId: string; validated: number };
 
+/**
+ * Agrégat coûteux (parrain → filleuls validés), mis en cache 60 s.
+ *
+ * Seul cet agrégat est mis en cache : il est identique pour tous les membres.
+ * La réponse complète, elle, dépend du membre connecté (rang `me`) et des
+ * prénoms : elle est recalculée à chaque requête.
+ */
+const getReferralCounts = unstable_cache(
+  async (): Promise<ReferralCount[]> => {
     const grouped = await db.referral.groupBy({
       by: ["referrerId"],
       where: { status: "validated" },
       _count: { referrerId: true },
     });
 
-    const counts = grouped
+    return grouped
       .map((g) => ({ memberId: g.referrerId, validated: g._count.referrerId }))
       .sort((a, b) => b.validated - a.validated);
+  },
+  ["referral-leaderboard-counts"],
+  { revalidate: 60, tags: ["referral-leaderboard"] },
+);
+
+/**
+ * GET /api/referral/leaderboard[?limit=1-50] — classement des parrains.
+ *
+ * N'expose que le prénom (jamais l'email) et des compteurs agrégés.
+ * Le rang du membre connecté est renvoyé séparément (`me`).
+ */
+export async function GET(req: NextRequest) {
+  try {
+    const session = await getSession();
+    if (!session) throw new AuthError("Non authentifié.", "UNAUTHENTICATED");
+    const memberId = session.member.id;
+
+    const limitParam = req.nextUrl.searchParams.get("limit");
+    const rawLimit = limitParam === null ? Number.NaN : Number(limitParam);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(50, Math.max(1, Math.floor(rawLimit)))
+      : TOP_N;
+
+    const counts = await getReferralCounts();
 
     // Résout les membres actifs AVANT de classer : un compte supprimé ne doit
     // ni apparaître dans le top, ni décaler les rangs affichés (le rang de
@@ -42,7 +66,7 @@ export async function GET() {
     const nameById = new Map(activeMembers.map((m) => [m.id, m.firstName]));
 
     const ranked = counts.filter((c) => nameById.has(c.memberId));
-    const top = ranked.slice(0, TOP_N);
+    const top = ranked.slice(0, limit);
 
     const leaderboard = top.map((t, i) => ({
       rank: i + 1,
@@ -61,7 +85,7 @@ export async function GET() {
             points: ranked[myIndex].validated * REFERRAL_POINTS,
           };
 
-    return NextResponse.json({ ok: true, leaderboard, me });
+    return NextResponse.json({ ok: true, leaderboard, me, total: ranked.length });
   } catch (err) {
     return errorToResponse(err);
   }

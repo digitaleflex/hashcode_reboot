@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
     const memberId = session.member.id;
     const email = session.member.email;
 
-    const [member, rsvps, enrollments, submissions, quizAttempts, emailLogs, sessions, draft, analytics, consents, qualifications, notes] =
+    const [member, rsvps, enrollments, submissions, quizAttempts, emailLogs, sessions, draft, analytics, consents, qualifications, notes, missionSubmissions, mentorships, mentorshipRequests, referrals, pointsLedger, blacklist, securityUser] =
       await Promise.all([
         // Allowlist explicite (#153) : JAMAIS adminNote ni adminRole (internes).
         db.member.findUnique({
@@ -116,7 +116,10 @@ export async function GET(req: NextRequest) {
         // Preuves de consentement du membre (historique complet, versions incluses).
         db.consent.findMany({
           where: { email },
-          select: { id: true, purpose: true, choice: true, textVersion: true, createdAt: true },
+          select: {
+            id: true, purpose: true, choice: true, textVersion: true,
+            proof: true, createdAt: true,
+          },
           orderBy: { createdAt: "desc" },
         }),
         // Résultats le concernant (jamais de scoring d'autrui).
@@ -135,6 +138,61 @@ export async function GET(req: NextRequest) {
           select: { id: true, content: true, createdAt: true },
           orderBy: { createdAt: "desc" },
         }),
+        db.missionSubmission.findMany({
+          where: { memberId },
+          select: {
+            id: true, attempt: true, status: true, content: true,
+            submittedAt: true, reviewedAt: true,
+            mission: { select: { id: true, title: true, domain: true } },
+          },
+          orderBy: { submittedAt: "desc" },
+        }),
+        db.mentorship.findMany({
+          where: { OR: [{ menteeId: memberId }, { mentorId: memberId }] },
+          select: {
+            id: true, status: true, frequency: true, startedAt: true, endedAt: true,
+            mentor: { select: { firstName: true, lastName: true } },
+            mentee: { select: { firstName: true, lastName: true } },
+            sessions: {
+              select: {
+                id: true, scheduledAt: true, completedAt: true,
+                summary: true, actions: true, notes: true, rating: true,
+              },
+              orderBy: { scheduledAt: "desc" },
+            },
+          },
+          orderBy: { startedAt: "desc" },
+        }),
+        db.mentorshipRequest.findMany({
+          where: { memberId },
+          select: {
+            id: true, status: true, domains: true, goals: true, availability: true,
+            frequency: true, format: true, createdAt: true, updatedAt: true, matchedAt: true,
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+        db.referral.findMany({
+          where: { OR: [{ referrerId: memberId }, { refereeId: memberId }] },
+          select: {
+            id: true, status: true, createdAt: true, validatedAt: true,
+            referrer: { select: { firstName: true, lastName: true } },
+            referee: { select: { firstName: true, lastName: true } },
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+        db.pointsLedger.findMany({
+          where: { memberId },
+          select: {
+            id: true, delta: true, reason: true, createdAt: true,
+            reward: { select: { key: true, name: true } },
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+        db.memberBlacklist.findUnique({
+          where: { email },
+          select: { reason: true, createdAt: true },
+        }),
+        db.user.findUnique({ where: { email }, select: { twoFactorEnabled: true } }),
       ]);
 
     if (!member || member.deletedAt) {
@@ -155,6 +213,13 @@ export async function GET(req: NextRequest) {
       consents,
       qualifications,
       notes,
+      missionSubmissions,
+      mentorships,
+      mentorshipRequests,
+      referrals,
+      pointsLedger,
+      blacklist,
+      twoFactorEnabled: Boolean(securityUser?.twoFactorEnabled),
     });
 
     return NextResponse.json(payload, {

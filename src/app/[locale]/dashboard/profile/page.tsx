@@ -13,6 +13,10 @@ import {
   PROFILE_EDIT_LIMIT,
   PROFILE_EDIT_WINDOW_MS,
 } from "@/lib/account-profile-edit";
+import {
+  computeReferralBadges,
+  nextReferralBadge,
+} from "@/lib/referral-badges";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +43,12 @@ export default async function DashboardProfilePage() {
       return [];
     }
   };
+
+  const validatedReferrals = await db.referral.count({
+    where: { referrerId: member.id, status: "validated" },
+  });
+  const badges = computeReferralBadges(validatedReferrals);
+  const nextBadge = nextReferralBadge(validatedReferrals);
 
   // Quota Tier2 : 3x / 30j glissants.
   let used = 0;
@@ -116,6 +126,32 @@ export default async function DashboardProfilePage() {
           />
         </div>
         <aside className="lg:col-span-4 space-y-6">
+          <section className="rounded-xl border border-border/60 bg-card p-5 sm:p-6">
+            <h2 className="font-display font-bold text-base tracking-tight text-foreground mb-1">
+              Badges de parrainage
+            </h2>
+            <p className="mb-4 text-xs text-muted-foreground">
+              {validatedReferrals} parrainage{validatedReferrals > 1 ? "s" : ""} validé
+              {validatedReferrals > 1 ? "s" : ""}
+              {nextBadge ? ` · prochain : ${nextBadge.label} (${nextBadge.threshold})` : " · tous débloqués"}
+            </p>
+            <ul className="grid grid-cols-2 gap-2">
+              {badges.map((b) => (
+                <li
+                  key={b.key}
+                  className={`rounded-md border p-3 text-center text-xs ${
+                    b.unlocked
+                      ? "border-lime/50 bg-lime/10 text-lime"
+                      : "border-border/60 text-muted-foreground"
+                  }`}
+                >
+                  <div className="font-medium">{b.label}</div>
+                  <div className="mt-0.5 opacity-70">{b.threshold} validé(s)</div>
+                </li>
+              ))}
+            </ul>
+          </section>
+
           <section className="rounded-xl border border-border/60 bg-card p-5 sm:p-6">
             <h2 className="font-display font-bold text-base tracking-tight text-foreground mb-4">
               {t("publicProfileSectionTitle")}

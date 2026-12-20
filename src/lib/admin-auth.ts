@@ -10,7 +10,11 @@
 import { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { normalizeAdminRole } from "@/lib/admin-roles";
+import {
+  hasAdminPermission,
+  normalizeAdminRole,
+  requiresTwoFactorSetup,
+} from "@/lib/admin-roles";
 import { isEmailBlacklisted } from "@/lib/blacklist";
 import type { AdminRole } from "@/lib/admin-roles";
 
@@ -29,7 +33,7 @@ export function checkCSRF(req: NextRequest): boolean {
   }
 }
 
-type AdminContext = { email: string; role: AdminRole; twoFactorEnabled?: boolean };
+type AdminContext = { email: string; role: AdminRole; twoFactorEnabled: boolean };
 
 /**
  * Chemin unique : session membre + Member.adminRole.
@@ -43,10 +47,16 @@ async function resolveAdminFromHeaders(
     const session = await auth.api.getSession({ headers: headers as never });
     const email = session?.user?.email?.toLowerCase();
     if (!email) return null;
-    const member = await db.member.findUnique({
-      where: { email },
-      select: { adminRole: true, deletedAt: true },
-    });
+    const [member, user] = await Promise.all([
+      db.member.findUnique({
+        where: { email },
+        select: { adminRole: true, deletedAt: true },
+      }),
+      db.user.findUnique({
+        where: { email },
+        select: { twoFactorEnabled: true },
+      }),
+    ]);
     // Un membre supprimé (soft-delete) perd son accès admin immédiatement,
     // même avec une session encore valide (cookieCache jusqu'à 1 h).
     if (!member || member.deletedAt) return null;
@@ -55,7 +65,7 @@ async function resolveAdminFromHeaders(
     // Même coupe-circuit que `getSession` côté membre : un email blacklisté
     // après sa connexion ne garde pas la main sur l'espace admin.
     if (await isEmailBlacklisted(email)) return null;
-    return { email, role };
+    return { email, role, twoFactorEnabled: Boolean(user?.twoFactorEnabled) };
   } catch {
     return null;
   }
@@ -113,6 +123,18 @@ export async function requireAdminRole(
   allowedRole: "viewer" | "operator" = "operator",
 ): Promise<boolean> {
   const ctx = await resolveAdminFromRequest(req);
-  if (!ctx) return false;
-  return ctx.role === "operator" || ctx.role === allowedRole;
+  if (!hasAdminPermission(ctx?.role, allowedRole)) return false;
+  // Le forçage 2FA s'applique aussi aux appels API directs (pas seulement
+  // aux pages) : sans cela, un operator non enrôlé contournerait le layout.
+  if (
+    ctx &&
+    requiresTwoFactorSetup({
+      role: ctx.role,
+      twoFactorEnabled: ctx.twoFactorEnabled,
+      enforce: process.env.ADMIN_REQUIRE_2FA === "1",
+    })
+  ) {
+    return false;
+  }
+  return true;
 }

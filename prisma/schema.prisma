@@ -24,6 +24,10 @@ model Member {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// Dernière activité authentifiée (touchée au plus 1×/h par getSession).
+  /// Sert de base à la rétention 3 ans, plutôt que `updatedAt` (modifs admin).
+  lastActivityAt DateTime?
+
   // --- Identité ---
   firstName String
   lastName  String?
@@ -125,10 +129,12 @@ model Member {
   missionSubmissions MissionSubmission[]
 
   // Mentorat (#61)
-  mentorshipsAsMentor Mentorship[]   @relation("Mentor")
-  mentorshipsAsMentee Mentorship[]   @relation("Mentee")
-  referralsGiven      Referral[]     @relation("ReferralsGiven")
-  referralsReceived   Referral[]     @relation("ReferralsReceived")
+  mentorshipsAsMentor Mentorship[]         @relation("Mentor")
+  mentorshipsAsMentee Mentorship[]         @relation("Mentee")
+  mentorshipRequests  MentorshipRequest[]
+  competencyEvidences CompetencyEvidence[]
+  referralsGiven      Referral[]           @relation("ReferralsGiven")
+  referralsReceived   Referral[]           @relation("ReferralsReceived")
   points              PointsLedger[]
 
   @@index([email])
@@ -140,6 +146,7 @@ model Member {
   @@index([source])
   @@index([createdAt])
   @@index([deletedAt])
+  @@index([deletedAt, lastActivityAt])
   // Cron event-reminders : filtre (profileStatus, deletedAt) en une passe.
   @@index([profileStatus, deletedAt]) // --- Parrainage ---
 }
@@ -157,6 +164,10 @@ model User {
 
   // Link to our Member profile (via email lookup, no FK constraint)
   memberEmail String? @unique
+
+  /// 2FA TOTP (plugin two-factor Better Auth) : flag sur le user, secret
+  /// dans `TwoFactor` (table partagée, clé = userId).
+  twoFactorEnabled Boolean @default(false)
 
   sessions      Session[]
   accounts      Account[]
@@ -215,120 +226,12 @@ model Verification {
   @@index([expiresAt])
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// AUTH ADMIN — compte nominatif (email/mot de passe) + 2FA TOTP.
-//
-// Remplace le passcode partagé (`AdminKey`) : chaque admin a son propre
-// compte, sa session révocable, son audit traçable et — pour les operators —
-// une 2FA obligatoire. Modèles dédiés SÉPARÉS de l'auth membre (User/Session/
-// Account/Verification) : deux instances Better Auth, deux espaces de
-// sessions, deux cookies (cf. src/lib/auth/admin.ts, cookiePrefix
-// « hashcode-admin »).
-//
-// Conventions maison : pas d'enums Prisma (role = String + union TS validée
-// côté applicatif), index sur les colonnes de filtre, cascade sur les enfants.
-// ═══════════════════════════════════════════════════════════════════════════
-
-/// Compte admin nominatif. `role` : operator (accès complet) | viewer
-/// (lecture seule) — union TS côté applicatif, fail-closed partout ailleurs.
-model AdminUser {
-  id            String    @id @default(cuid())
-  name          String?
-  email         String    @unique
-  emailVerified Boolean   @default(false)
-  image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  lastSignInAt  DateTime?
-
-  /// Role admin : operator | viewer. Posé à la création depuis l'invitation
-  /// (jamais depuis le formulaire de sign-up — input: false côté Better Auth).
-  role       String    @default("viewer")
-  /// Champs du plugin admin Better Auth (ban temporaire/définitif).
-  banned     Boolean   @default(false)
-  banReason  String?
-  banExpires DateTime?
-
-  /// 2FA TOTP (plugin two-factor Better Auth) :
-  /// `twoFactorEnabled` vit sur le user, le secret dans `TwoFactor`.
-  twoFactorEnabled Boolean @default(false)
-
-  /// Email du Member lié (affichage nom/avatar). Sans FK — pattern maison.
-  memberEmail String? @unique
-  /// Email de l'operator ayant créé le compte (traçabilité).
-  createdBy   String?
-
-  sessions      AdminSession[]
-  accounts      AdminAccount[]
-  verifications AdminVerification[]
-  twoFactors    TwoFactor[]
-
-  @@index([email])
-  @@index([memberEmail])
-  @@index([role])
-}
-
-/// Sessions admin — une ligne = un cookie = un appareil.
-model AdminSession {
-  id             String    @id @default(cuid())
-  expiresAt      DateTime
-  token          String    @unique
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  ipAddress      String?
-  userAgent      String?
-  userId         String
-  user           AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
-  /// Champ du plugin admin (impersonation — désactivée mais présent).
-  impersonatedBy String?
-
-  @@index([userId])
-  @@index([token])
-  @@index([expiresAt])
-}
-
-/// Comptes liés (credentials Better Auth : le hash du mot de passe vit ici,
-/// providerId = "credential").
-model AdminAccount {
-  id                    String    @id @default(cuid())
-  accountId             String
-  providerId            String
-  userId                String
-  accessToken           String?
-  refreshToken          String?
-  idToken               String?
-  accessTokenExpiresAt  DateTime?
-  refreshTokenExpiresAt DateTime?
-  scope                 String?
-  password              String?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
-  user                  AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([providerId, accountId])
-  @@index([userId])
-}
-
-/// Vérifications admin (email verification, password reset, flux 2FA).
-model AdminVerification {
-  id         String     @id @default(cuid())
-  identifier String
-  value      String
-  expiresAt  DateTime
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
-  userId     String?
-  user       AdminUser? @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([identifier])
-  @@index([expiresAt])
-}
-
 /// Secrets 2FA TOTP (plugin two-factor Better Auth).
 /// Table nommée `TwoFactor` (et non `AdminTwoFactor`) : en better-auth 1.7.6
 /// le nom de table est codé en dur côté runtime — le renommer casserait les
-/// requêtes de l'adapter. Elle reste isolée des membres : eux n'utilisent pas
-/// ce plugin.
+/// requêtes de l'adapter. `userId` référence désormais le `User` membre
+/// (l'ancienne instance admin nominative est supprimée) ; pas de FK pour
+/// laisser coexister d'éventuelles lignes historiques.
 model TwoFactor {
   id                      String    @id @default(cuid())
   secret                  String
@@ -337,32 +240,9 @@ model TwoFactor {
   verified                Boolean   @default(true)
   failedVerificationCount Int       @default(0)
   lockedUntil             DateTime?
-  user                    AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([secret])
-}
-
-/// Invitations admin — nominatif, expirant, traçable.
-/// Le jeton brut (32 bytes aléatoires) n'existe que dans l'email ; seul son
-/// SHA-256 est stocké. Un compte ne peut être créé (sign-up) que si une
-/// invitation non expirée existe pour l'email (hook Better Auth).
-model AdminInvitation {
-  id         String    @id @default(cuid())
-  createdAt  DateTime  @default(now())
-  email      String    @unique
-  name       String?
-  role       String    @default("viewer")
-  tokenHash  String    @unique
-  expiresAt  DateTime
-  acceptedAt DateTime?
-  /// Email de l'operator ayant émis l'invitation.
-  invitedBy  String?
-
-  @@index([email])
-  @@index([tokenHash])
-  @@index([expiresAt])
-  @@index([acceptedAt])
 }
 
 model RateLimit {
@@ -373,21 +253,6 @@ model RateLimit {
   createdAt   DateTime @default(now())
 
   @@index([key])
-}
-
-// Clés admin persistées (rotation, expiration, invalidation)
-model AdminKey {
-  id           String    @id @default(cuid())
-  kid          String    @unique
-  passcodeHash String
-  createdAt    DateTime  @default(now())
-  expiresAt    DateTime? // null = jamais expiré
-  revokedAt    DateTime? // null = pas révoqué
-  createdBy    String? // qui a créé la clé (audit)
-
-  @@index([kid])
-  @@index([revokedAt])
-  @@index([expiresAt])
 }
 
 /// Audit log for admin actions (write-only from API routes)
@@ -1249,13 +1114,17 @@ model WorkshopEnrollment {
 /// Un Mentorship lie un mentor (membre) à un mentoré (membre).
 /// status : ACTIVE | PAUSED | ENDED.
 model Mentorship {
-  id        String    @id @default(cuid())
-  mentorId  String
-  menteeId  String
-  status    String    @default("ACTIVE")
-  frequency String    @default("monthly")
-  startedAt DateTime  @default(now())
-  endedAt   DateTime?
+  id             String    @id @default(cuid())
+  mentorId       String
+  menteeId       String
+  status         String    @default("ACTIVE")
+  frequency      String    @default("monthly")
+  startedAt      DateTime  @default(now())
+  endedAt        DateTime?
+  /// Bilan de clôture rédigé par l'admin qui termine le suivi.
+  closingSummary String?
+  /// Email de l'admin ayant clôturé.
+  closedBy       String?
 
   mentor   Member              @relation("Mentor", fields: [mentorId], references: [id], onDelete: Cascade)
   mentee   Member              @relation("Mentee", fields: [menteeId], references: [id], onDelete: Cascade)
@@ -1267,6 +1136,30 @@ model Mentorship {
   @@index([status])
 }
 
+/// Demande de mentorat d'un membre (#287) : préférences + état de recherche.
+/// domains = JSON string[] ; status = PENDING | MATCHED | CANCELLED.
+model MentorshipRequest {
+  id           String  @id @default(cuid())
+  memberId     String
+  status       String  @default("PENDING")
+  domains      String  @default("[]")
+  goals        String?
+  availability String?
+  frequency    String?
+  format       String?
+
+  matchedMentorshipId String?
+  matchedAt           DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([memberId, status])
+  @@index([status, createdAt])
+}
+
 /// Séances planifiées dans le cadre d'un Mentorship (#61).
 /// rating : 1-5, donné par le mentoré après la séance.
 model MentorshipSession {
@@ -1274,6 +1167,10 @@ model MentorshipSession {
   mentorshipId String
   scheduledAt  DateTime
   completedAt  DateTime?
+  /// Compte rendu structuré de la séance (mentor).
+  summary      String?
+  /// Actions / prochaines étapes décidées.
+  actions      String?
   notes        String?
   rating       Int?
   createdAt    DateTime  @default(now())
@@ -1340,4 +1237,72 @@ model PointsLedger {
 
   @@index([memberId])
   @@index([createdAt])
+}
+
+// ── Référentiel de compétences vérifiables (#289) ─────────────────────────
+
+/// Compétence stable du référentiel : domaine + savoir-faire + critère de preuve.
+model Competency {
+  id               String   @id @default(cuid())
+  key              String   @unique
+  domain           String
+  skill            String
+  label            String
+  description      String?
+  level            String   @default("foundation") // foundation | intermediate | advanced
+  evidenceCriteria String?
+  status           String   @default("ACTIVE") // ACTIVE | ARCHIVED
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  mappings  CompetencyActivity[]
+  evidences CompetencyEvidence[]
+
+  @@index([domain, skill])
+  @@index([status])
+}
+
+/// Rattache une activité pédagogique à une compétence visée.
+/// activityType : WORKSHOP | SESSION | QUIZ | MISSION.
+model CompetencyActivity {
+  id               String   @id @default(cuid())
+  competencyId     String
+  activityType     String
+  activityId       String
+  weight           Int      @default(1)
+  criterionVersion String   @default("v1")
+  createdAt        DateTime @default(now())
+
+  competency Competency @relation(fields: [competencyId], references: [id], onDelete: Cascade)
+
+  @@unique([competencyId, activityType, activityId])
+  @@index([activityType, activityId])
+}
+
+/// Preuve vérifiable : résultat d'une activité, évaluateur, date, version du critère.
+/// sourceType : WORKSHOP_SUBMISSION | QUIZ_ATTEMPT | MISSION_SUBMISSION.
+/// status : VALIDATED | REJECTED.
+model CompetencyEvidence {
+  id               String    @id @default(cuid())
+  competencyId     String
+  memberId         String
+  sourceType       String
+  sourceId         String
+  status           String    @default("VALIDATED")
+  weight           Int       @default(1)
+  evaluator        String?
+  feedback         String?
+  criterionVersion String    @default("v1")
+  evaluatedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  competency Competency @relation(fields: [competencyId], references: [id], onDelete: Cascade)
+  member     Member     @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  // Append-only : pas d'unicité, l'historique des décisions est conservé.
+  // La maîtrise déduplique par source (cf. lib/competencies.ts).
+  @@index([competencyId, memberId, sourceType, sourceId])
+  @@index([memberId, status])
+  @@index([competencyId, status])
 }

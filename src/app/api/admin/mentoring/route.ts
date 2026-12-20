@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { requireAdminRole, checkCSRF } from "@/lib/admin-auth";
+import { requireAdminRole, checkCSRF, getAdminIdentity } from "@/lib/admin-auth";
 import { rateLimit, rateKey } from "@/lib/rate-limit";
 import { blockIfTesting } from "@/lib/test-guard";
 import { bodyLimit } from "@/lib/body-limit";
 import { audit } from "@/lib/admin-audit";
 import { suggestMentors, type MentorProfile } from "@/lib/matching";
+import { parseMentoringDomains } from "@/lib/mentoring-options";
+import { canAdminDeclineRequest } from "@/lib/mentoring";
+import { sendMentoringAssignedEmail } from "@/lib/email/builders";
 import {
   ConflictError,
   ForbiddenError,
@@ -26,7 +29,7 @@ const assignSchema = z.object({
   action: z.literal("assign"),
   mentorId: z.string().min(1),
   menteeId: z.string().min(1),
-  frequency: z.enum(["weekly", "biweekly", "monthly"]).default("monthly"),
+  frequency: z.enum(["weekly", "biweekly", "monthly", "on_demand"]).default("monthly"),
 });
 
 const contactedSchema = z.object({
@@ -37,12 +40,20 @@ const contactedSchema = z.object({
 const endSchema = z.object({
   action: z.literal("end"),
   mentorshipId: z.string().min(1),
+  closingSummary: z.string().trim().max(2000).optional(),
+});
+
+const declineSchema = z.object({
+  action: z.literal("decline"),
+  requestId: z.string().min(1),
+  reason: z.string().trim().max(500).optional(),
 });
 
 const postSchema = z.discriminatedUnion("action", [
   assignSchema,
   contactedSchema,
   endSchema,
+  declineSchema,
 ]);
 
 /**
@@ -99,7 +110,7 @@ export async function GET(req: NextRequest) {
           createdAt: true,
           mentorContactedAt: true,
           mentorshipsAsMentee: {
-            where: { status: { in: ["ACTIVE", "PAUSED"] } },
+            where: { status: { in: ["PENDING", "ACTIVE", "PAUSED"] } },
             select: {
               id: true,
               status: true,
@@ -163,6 +174,58 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    if (view === "requests") {
+      const rl = await rateLimit(`admin-mentoring-requests:${rateKey(req)}`, {
+        capacity: 120,
+        windowMs: 60_000,
+      });
+      if (!rl.ok) {
+        throw new RateLimitError("Trop de requêtes.", rl.retryAfterMs);
+      }
+
+      const requests = await db.mentorshipRequest.findMany({
+        where: { status: "PENDING" },
+        orderBy: { createdAt: "asc" },
+        take: 100,
+        select: {
+          id: true,
+          status: true,
+          domains: true,
+          goals: true,
+          availability: true,
+          frequency: true,
+          format: true,
+          createdAt: true,
+          member: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+              country: true,
+              primaryDomain: true,
+              profileArchetype: true,
+              budgetRange: true,
+              mentorshipsAsMentee: {
+                where: { status: { in: ["ACTIVE", "PAUSED"] } },
+                select: { id: true, status: true },
+                take: 1,
+              },
+            },
+          },
+        },
+      });
+
+      return NextResponse.json({
+        requests: requests.map((r) => ({
+          ...r,
+          domains: parseMentoringDomains(r.domains),
+        })),
+        total: requests.length,
+      });
+    }
+
     if (view === "match") {
       const rl = await rateLimit(`admin-mentoring-match:${rateKey(req)}`, {
         capacity: 60,
@@ -182,6 +245,7 @@ export async function GET(req: NextRequest) {
         select: {
           id: true,
           primaryDomain: true,
+          mentoringDomain: true,
           domainSpecialty: true,
           mentoringFrequency: true,
           country: true,
@@ -229,7 +293,9 @@ export async function GET(req: NextRequest) {
 
       const suggestions = suggestMentors(
         {
-          primaryDomain: mentee.primaryDomain,
+          // Le membre a pu demander un domaine différent de son profil :
+          // la demande explicite prime pour le matching.
+          primaryDomain: mentee.mentoringDomain ?? mentee.primaryDomain,
           domainSpecialty: mentee.domainSpecialty,
           mentoringFrequency: mentee.mentoringFrequency,
           country: mentee.country,
@@ -304,7 +370,7 @@ export async function POST(req: NextRequest) {
     const parsed = postSchema.safeParse(body);
     if (!parsed.success) {
       throw new ValidationError(
-        "action requise : assign | contacted | end (avec les champs correspondants).",
+        "action requise : assign | contacted | end | decline (avec les champs correspondants).",
         parsed.error.flatten(),
       );
     }
@@ -327,28 +393,116 @@ export async function POST(req: NextRequest) {
       }
 
       const [mentor, mentee] = await Promise.all([
-        db.member.findUnique({ where: { id: mentorId }, select: { id: true, deletedAt: true } }),
-        db.member.findUnique({ where: { id: menteeId }, select: { id: true, deletedAt: true } }),
+        db.member.findUnique({
+          where: { id: mentorId },
+          select: { id: true, deletedAt: true, firstName: true, lastName: true, email: true },
+        }),
+        db.member.findUnique({
+          where: { id: menteeId },
+          select: { id: true, deletedAt: true, firstName: true, lastName: true, email: true },
+        }),
       ]);
       if (!mentor || mentor.deletedAt || !mentee || mentee.deletedAt) {
         throw new NotFoundError("Mentor ou mentoré introuvable.");
       }
 
       const existing = await db.mentorship.findFirst({
-        where: { mentorId, menteeId, status: { in: ["ACTIVE", "PAUSED"] } },
+        where: { mentorId, menteeId, status: { in: ["PENDING", "ACTIVE", "PAUSED"] } },
         select: { id: true },
       });
       if (existing) {
         throw new ConflictError("Ce suivi existe déjà.");
       }
 
-      const mentorship = await db.mentorship.create({
-        data: { mentorId, menteeId, frequency, status: "ACTIVE" },
-        select: { id: true, status: true, frequency: true, startedAt: true },
+      // Création du suivi + clôture de la demande PENDING dans la même
+      // transaction : jamais un mentor assigné avec une demande encore ouverte.
+      const mentorship = await db.$transaction(async (tx) => {
+        const created = await tx.mentorship.create({
+          // PENDING : le mentor doit accepter avant que le suivi soit actif.
+          data: { mentorId, menteeId, frequency, status: "PENDING" },
+          select: { id: true, status: true, frequency: true, startedAt: true },
+        });
+        await tx.mentorshipRequest.updateMany({
+          where: { memberId: menteeId, status: "PENDING" },
+          data: {
+            status: "MATCHED",
+            matchedMentorshipId: created.id,
+            matchedAt: new Date(),
+          },
+        });
+        return created;
       });
 
       await audit("mentoring.assign", "mentorship", mentorship.id, { mentorId, menteeId, frequency });
+
+      // Notifications best-effort aux deux parties.
+      const base = process.env.NEXT_PUBLIC_SITE_URL || "https://reboot.joinhashcode.com";
+      const mentoringUrl = `${base.replace(/\/$/, "")}/dashboard/mentoring`;
+      const mentorName = `${mentor.firstName}${mentor.lastName ? ` ${mentor.lastName}` : ""}`;
+      const menteeName = `${mentee.firstName}${mentee.lastName ? ` ${mentee.lastName}` : ""}`;
+      void Promise.all([
+        sendMentoringAssignedEmail({
+          to: mentor.email,
+          firstName: mentor.firstName,
+          counterpartName: menteeName,
+          role: "mentor",
+          mentoringUrl,
+        }),
+        sendMentoringAssignedEmail({
+          to: mentee.email,
+          firstName: mentee.firstName,
+          counterpartName: mentorName,
+          role: "mentee",
+          mentoringUrl,
+        }),
+      ]).catch(() => {});
+
       return NextResponse.json({ ok: true, mentorship }, { status: 201 });
+    }
+
+    if (action.action === "decline") {
+      const rl = await rateLimit(`admin-mentoring-decline:${rateKey(req)}`, {
+        capacity: 60,
+        windowMs: 60_000,
+      });
+      if (!rl.ok) {
+        throw new RateLimitError("Trop de requêtes.", rl.retryAfterMs);
+      }
+
+      const request = await db.mentorshipRequest.findUnique({
+        where: { id: action.requestId },
+        select: {
+          id: true,
+          memberId: true,
+          status: true,
+          matchedMentorshipId: true,
+        },
+      });
+      if (!request) throw new NotFoundError("Demande introuvable.");
+      if (!canAdminDeclineRequest(request.status)) {
+        throw new ConflictError("Cette demande est déjà close.");
+      }
+
+      await db.$transaction([
+        db.mentorshipRequest.update({
+          where: { id: request.id },
+          data: { status: "CANCELLED" },
+        }),
+        ...(request.matchedMentorshipId
+          ? [
+              db.mentorship.updateMany({
+                where: { id: request.matchedMentorshipId, status: "PENDING" },
+                data: { status: "DECLINED" },
+              }),
+            ]
+          : []),
+      ]);
+
+      await audit("mentoring.request-declined", "member", request.memberId, {
+        requestId: request.id,
+        reason: action.reason ?? null,
+      });
+      return NextResponse.json({ ok: true, status: "CANCELLED" });
     }
 
     if (action.action === "contacted") {
@@ -398,13 +552,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, mentorship: existing });
     }
 
+    const closedBy = await getAdminIdentity(req);
     const mentorship = await db.mentorship.update({
       where: { id: existing.id },
-      data: { status: "ENDED", endedAt: new Date() },
-      select: { id: true, status: true, endedAt: true },
+      data: {
+        status: "ENDED",
+        endedAt: new Date(),
+        closingSummary: action.closingSummary ?? null,
+        closedBy,
+      },
+      select: { id: true, status: true, endedAt: true, closingSummary: true },
     });
 
-    await audit("mentoring.end", "mentorship", mentorship.id, {});
+    await audit("mentoring.end", "mentorship", mentorship.id, {
+      closedBy,
+      hasSummary: Boolean(action.closingSummary),
+    });
     return NextResponse.json({ ok: true, mentorship });
   } catch (err) {
     return errorToResponse(err);

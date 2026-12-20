@@ -1,58 +1,51 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
-import { Loader2, ShieldCheck, AlertCircle, Copy, Check, KeyRound } from "lucide-react";
-import { adminAuthClient, adminTwoFactor } from "@/lib/auth/admin-client";
-import { Logo } from "@/components/brand/logo";
+import { AlertCircle, CheckCircle2, Copy, KeyRound, Loader2, ShieldCheck } from "lucide-react";
+import { authClient } from "@/lib/auth/client";
+import { RebootButton, MonoLabel } from "@/components/reboot/shared";
 
 /**
- * Enrôlement 2FA (TOTP) — page 100% VOLONTAIRE.
+ * Enrôlement 2FA TOTP sur la session MEMBRE (source unique de l'accès admin).
  *
- * La 2FA est désactivée par défaut et ne bloque jamais l'accès : aucun
- * forçage serveur (cf. AdminLayout). Cette page est atteinte uniquement par
- * choix de l'admin, depuis `/admin/settings` (section Sécurité). Si la 2FA
- * est déjà active, on renvoie vers les paramètres.
+ * - génère le secret + les codes de secours via Better Auth ;
+ * - le QR est rendu localement (aucun service tiers) ;
+ * - valide un premier code avant activation ;
+ * - permet aussi la désactivation.
  *
- * Le secret est généré par Better Auth (`/two-factor/enable`) et chiffré au
- * repos. Le QR code est rendu LOCALEMENT (qrcode.react) : le secret ne
- * transite par aucun service tiers.
+ * Le forçage des operators est contrôlé par ADMIN_REQUIRE_2FA dans le layout.
  */
-
-type Phase = "checking" | "password" | "scan" | "done";
-
 export default function AdminSetup2faPage() {
   const router = useRouter();
-
-  const [phase, setPhase] = React.useState<Phase>("checking");
-  const [error, setError] = React.useState<string | null>(null);
-  const [password, setPassword] = React.useState("");
-  const [totpUri, setTotpUri] = React.useState("");
+  const [checking, setChecking] = React.useState(true);
+  const [enabled, setEnabled] = React.useState(false);
+  const [totpURI, setTotpURI] = React.useState<string | null>(null);
   const [backupCodes, setBackupCodes] = React.useState<string[]>([]);
-  const [codesSaved, setCodesSaved] = React.useState(false);
+  const [savedCodes, setSavedCodes] = React.useState(false);
   const [code, setCode] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [done, setDone] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
 
-  // ── Session requise : sans elle, rien à enroler ────────────────────────
   React.useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const { data: session } = await adminAuthClient.getSession();
+        const { data } = await authClient.getSession();
         if (cancelled) return;
-        if (!session?.user) {
-          router.replace("/admin/login?next=%2Fadmin%2Fsetup-2fa");
+        if (!data?.user) {
+          router.replace("/login?next=%2Fadmin%2Fsetup-2fa");
           return;
         }
-        if (session.user.twoFactorEnabled) {
-          // Déjà enrollé : retour aux paramètres (rien à faire ici).
-          router.replace("/admin/settings");
-          return;
-        }
-        setPhase("password");
+        setEnabled(Boolean((data.user as { twoFactorEnabled?: boolean }).twoFactorEnabled));
       } catch {
-        if (!cancelled) setPhase("password");
+        if (!cancelled) setError("Impossible de vérifier ta session.");
+      } finally {
+        if (!cancelled) setChecking(false);
       }
     })();
     return () => {
@@ -60,237 +53,234 @@ export default function AdminSetup2faPage() {
     };
   }, [router]);
 
-  const handleEnable = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
+  async function generate() {
     setBusy(true);
-
+    setError(null);
     try {
-      const { data, error: enableError } = await adminTwoFactor.enable({
-        password,
-        issuer: "HASHCODE Admin",
-      });
-
-      if (enableError) {
-        const code = (enableError as { code?: string }).code;
-        setError(
-          code === "INVALID_PASSWORD"
-            ? "Mot de passe incorrect — confirme-le pour activer la 2FA."
-            : "Activation impossible. Réessaye.",
-        );
+      const { data, error: err } = await authClient.twoFactor.enable({ method: "totp" });
+      if (err || !data) {
+        setError(err?.message ?? "Génération impossible.");
         return;
       }
-
-      if (data?.method === "totp" && data.totpURI) {
-        setTotpUri(data.totpURI);
-        setBackupCodes(data.backupCodes ?? []);
-        setPhase("scan");
-      } else {
-        setError("Réponse inattendue du serveur. Réessaye.");
+      if (data.method !== "totp") {
+        setError("Méthode 2FA inattendue.");
+        return;
       }
+      setTotpURI(data.totpURI);
+      setBackupCodes(data.backupCodes ?? []);
     } catch {
-      setError("Activation impossible. Réessaye.");
+      setError("Génération impossible.");
     } finally {
       setBusy(false);
     }
-  };
+  }
 
-  const handleVerify = async (e: React.FormEvent) => {
+  async function validate(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
+    if (code.replace(/\D/g, "").length !== 6) {
+      setError("Saisis le code à 6 chiffres de ton application.");
+      return;
+    }
     setBusy(true);
-
+    setError(null);
     try {
-      const { error: verifyError } = await adminTwoFactor.verifyTotp({
-        code: code.trim(),
-        trustDevice: true,
+      const { error: err } = await authClient.twoFactor.verifyTotp({
+        code: code.replace(/\D/g, ""),
       });
-
-      if (verifyError) {
-        setError("Code invalide — vérifie l'heure de ton téléphone et réessaie.");
+      if (err) {
+        setError(err.message ?? "Code invalide.");
         return;
       }
-
-      setPhase("done");
-      router.refresh();
+      setEnabled(true);
+      setDone(true);
+      setTotpURI(null);
+      setBackupCodes([]);
     } catch {
-      setError("Vérification impossible. Réessaye.");
+      setError("Vérification impossible.");
     } finally {
       setBusy(false);
     }
-  };
+  }
+
+  async function disable() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: err } = await authClient.twoFactor.disable({});
+      if (err) {
+        setError(err.message ?? "Désactivation impossible.");
+        return;
+      }
+      setEnabled(false);
+      setDone(false);
+    } catch {
+      setError("Désactivation impossible.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyCodes() {
+    try {
+      await navigator.clipboard.writeText(backupCodes.join("\n"));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard indisponible */
+    }
+  }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-muted/30 px-4 py-12">
-      <div className="w-full max-w-md">
-        <div className="flex justify-center mb-8">
-          <a href="/" aria-label="HASHCODE — accueil">
-            <Logo className="h-10 w-auto text-lime" />
-          </a>
-        </div>
+    <div className="mx-auto max-w-xl space-y-6">
+      <header>
+        <h1 className="font-display text-2xl font-bold tracking-tight">
+          Authentification à deux facteurs
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Ajoute un code TOTP à ta connexion membre. Recommandé pour tous les
+          admins, obligatoire pour les operators si{" "}
+          <code className="font-mono text-xs">ADMIN_REQUIRE_2FA=1</code>.
+        </p>
+      </header>
 
-        <div className="rounded-xl border border-border bg-card p-6 sm:p-8 shadow-sm">
-          {phase === "checking" && (
-            <div className="py-12 flex flex-col items-center gap-3">
-              <Loader2 className="size-8 animate-spin text-lime" aria-hidden />
-              <p className="text-sm text-muted-foreground">Vérification de la session…</p>
-            </div>
+      {checking ? (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+          Vérification de ta session…
+        </p>
+      ) : (
+        <section className="rounded-md border border-border/60 bg-card/40 p-5">
+          <div className="flex items-center gap-2">
+            <KeyRound className="size-4 text-lime" aria-hidden />
+            <MonoLabel className="text-muted-foreground">Statut</MonoLabel>
+          </div>
+
+          <p className="mt-3 flex items-center gap-2 text-sm">
+            {enabled ? (
+              <>
+                <ShieldCheck className="size-5 text-lime" aria-hidden />
+                <span className="text-lime">2FA activée</span>
+              </>
+            ) : (
+              <>
+                <AlertCircle className="size-5 text-amber-400" aria-hidden />
+                <span className="text-muted-foreground">2FA désactivée</span>
+              </>
+            )}
+          </p>
+
+          {error && (
+            <p role="alert" className="mt-3 flex items-start gap-2 text-sm text-destructive">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              {error}
+            </p>
           )}
 
-          {phase === "password" && (
-            <>
-              <div className="text-center mb-8">
-                <ShieldCheck className="mx-auto size-10 text-lime mb-3" aria-hidden />
-                <h1 className="text-2xl font-bold text-foreground">Sécurise ton compte</h1>
-                <p className="text-sm text-muted-foreground mt-1">
-                  L'authentification à deux facteurs est obligatoire pour les opérateurs
+          {done && (
+            <p className="mt-3 flex items-center gap-2 text-sm text-lime">
+              <CheckCircle2 className="size-4" aria-hidden />
+              2FA activée. Conserve tes codes de secours en lieu sûr.
+            </p>
+          )}
+
+          {/* Activation */}
+          {!enabled && !totpURI && (
+            <RebootButton onClick={() => void generate()} disabled={busy} className="mt-4 gap-2">
+              {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
+              Générer le QR code
+            </RebootButton>
+          )}
+
+          {!enabled && totpURI && (
+            <div className="mt-5 space-y-5">
+              <div>
+                <p className="text-sm font-medium">1. Scanne ce QR code</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Avec Google Authenticator, 1Password, Authy ou équivalent.
                 </p>
+                <div className="mt-3 inline-block rounded-md bg-white p-3">
+                  <QRCodeSVG value={totpURI} size={168} />
+                </div>
               </div>
 
-              {error && <ErrorBanner message={error} />}
-
-              <form onSubmit={handleEnable} className="space-y-5" noValidate>
-                <div>
-                  <label htmlFor="2fa-password" className="mono-label text-xs text-muted-foreground block mb-1">
-                    Confirme ton mot de passe
-                  </label>
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-medium">2. Sauvegarde tes codes de secours</p>
+                  <button
+                    type="button"
+                    onClick={() => void copyCodes()}
+                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-lime"
+                  >
+                    <Copy className="size-3.5" aria-hidden />
+                    {copied ? "Copié" : "Copier"}
+                  </button>
+                </div>
+                <ul className="mt-2 grid grid-cols-2 gap-1 rounded-md border border-border/60 bg-background/60 p-3 font-mono text-xs">
+                  {backupCodes.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+                <label className="mt-2 flex items-start gap-2 text-xs text-muted-foreground">
                   <input
-                    id="2fa-password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    disabled={busy}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:border-lime focus:outline-none focus:ring-1 focus:ring-lime disabled:opacity-50"
-                    placeholder="••••••••••••"
+                    type="checkbox"
+                    checked={savedCodes}
+                    onChange={(e) => setSavedCodes(e.target.checked)}
+                    className="mt-0.5"
                   />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="w-full rounded-md bg-lime px-4 py-2.5 text-sm font-medium text-lime-foreground hover:bg-lime/90 focus:outline-none focus:ring-2 focus:ring-lime focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px] flex items-center justify-center gap-2"
-                >
-                  {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
-                  Configurer la 2FA
-                </button>
-              </form>
-            </>
-          )}
-
-          {phase === "scan" && (
-            <>
-              <div className="text-center mb-6">
-                <ShieldCheck className="mx-auto size-10 text-lime mb-3" aria-hidden />
-                <h1 className="text-2xl font-bold text-foreground">Scanne le QR code</h1>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Google Authenticator, 1Password, Authy… toute app TOTP fonctionne
-                </p>
+                  J&apos;ai sauvegardé mes codes de secours en lieu sûr.
+                </label>
               </div>
 
-              {error && <ErrorBanner message={error} />}
-
-              {totpUri && (
-                <div className="mb-6 flex justify-center">
-                  <div className="rounded-lg bg-white p-3 border border-border">
-                    <QRCodeSVG value={totpUri} size={180} level="M" />
-                  </div>
-                </div>
-              )}
-
-              {backupCodes.length > 0 && (
-                <div className="mb-6 rounded-md border border-amber-500/40 bg-amber-500/5 p-4">
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <p className="text-xs font-medium text-foreground">
-                      Codes de secours — affichés UNE SEULE FOIS
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setCodesSaved(true)}
-                      className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
-                    >
-                      {codesSaved ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                      {codesSaved ? "Noté" : "Copier"}
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-4 gap-1.5 text-xs font-mono">
-                    {backupCodes.map((c, i) => (
-                      <kbd key={i} className="px-1.5 py-1 bg-background border border-border rounded text-center">
-                        {c}
-                      </kbd>
-                    ))}
-                  </div>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Chaque code sert une fois si tu perds ton téléphone. Note-les maintenant.
-                  </p>
-                </div>
-              )}
-
-              <form onSubmit={handleVerify} className="space-y-5" noValidate>
+              <form onSubmit={validate} className="space-y-3">
                 <div>
-                  <label htmlFor="2fa-code" className="mono-label text-xs text-muted-foreground block mb-1">
-                    Code à 6 chiffres
+                  <label htmlFor="totp-code" className="text-sm font-medium">
+                    3. Valide un premier code
                   </label>
                   <input
-                    id="2fa-code"
-                    type="text"
+                    id="totp-code"
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     maxLength={6}
-                    autoFocus
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                    required
-                    disabled={busy}
-                    className="w-full rounded-md border border-input bg-background px-3 py-3 text-center text-xl tracking-[0.5em] font-mono focus:border-lime focus:outline-none focus:ring-1 focus:ring-lime disabled:opacity-50"
-                    placeholder="••••••"
+                    disabled={!savedCodes || busy}
+                    placeholder="123456"
+                    className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-lg tracking-[0.4em] focus:border-lime focus:outline-none focus:ring-1 focus:ring-lime disabled:opacity-50"
                   />
                 </div>
-
-                <button
+                <RebootButton
                   type="submit"
-                  disabled={busy || code.length < 6}
-                  className="w-full rounded-md bg-lime px-4 py-2.5 text-sm font-medium text-lime-foreground hover:bg-lime/90 focus:outline-none focus:ring-2 focus:ring-lime focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px] flex items-center justify-center gap-2"
+                  disabled={!savedCodes || busy || code.length !== 6}
+                  className="gap-2"
                 >
                   {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
                   Activer la 2FA
-                </button>
+                </RebootButton>
               </form>
-            </>
-          )}
-
-          {phase === "done" && (
-            <div className="text-center py-6">
-              <ShieldCheck className="mx-auto size-16 text-lime mb-4" aria-hidden />
-              <h1 className="text-2xl font-bold text-foreground mb-2">2FA activée</h1>
-              <p className="text-sm text-muted-foreground mb-6">
-                Ton compte est protégé. Un code te sera demandé à chaque connexion.
-              </p>
-              <button
-                type="button"
-                onClick={() => router.push("/admin/settings")}
-                className="w-full rounded-md bg-lime px-4 py-2.5 text-sm font-medium text-lime-foreground hover:bg-lime/90 transition-colors min-h-[44px] inline-flex items-center justify-center gap-2"
-              >
-                <KeyRound className="size-4" aria-hidden />
-                Retour aux paramètres
-              </button>
             </div>
           )}
-        </div>
-      </div>
-    </div>
-  );
-}
 
-function ErrorBanner({ message }: { message: string }) {
-  return (
-    <div
-      className="mb-6 rounded-md border border-destructive/40 bg-destructive/5 p-3 flex items-start gap-2"
-      role="alert"
-    >
-      <AlertCircle className="size-4 text-destructive shrink-0 mt-0.5" aria-hidden />
-      <p className="text-sm text-destructive">{message}</p>
+          {/* Désactivation */}
+          {enabled && (
+            <RebootButton
+              variant="outline"
+              onClick={() => void disable()}
+              disabled={busy}
+              className="mt-4 gap-2"
+            >
+              {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
+              Désactiver la 2FA
+            </RebootButton>
+          )}
+        </section>
+      )}
+
+      <Link
+        href="/admin"
+        className="inline-flex min-h-[44px] items-center text-sm text-muted-foreground hover:text-foreground"
+      >
+        Retour à l&apos;espace admin
+      </Link>
     </div>
   );
 }

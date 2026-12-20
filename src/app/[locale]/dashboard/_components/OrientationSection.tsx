@@ -52,8 +52,16 @@ export async function OrientationSection({
             {layered.observed.workshopsCompleted} atelier
             {layered.observed.workshopsCompleted > 1 ? "s" : ""} terminé
             {layered.observed.workshopsCompleted > 1 ? "s" : ""} ·{" "}
-            {layered.observed.eventsJoined} événement
-            {layered.observed.eventsJoined > 1 ? "s" : ""}
+            {(layered.observed.quizzesPassed ?? 0) + (layered.observed.missionsApproved ?? 0)}{" "}
+            preuve
+            {(layered.observed.quizzesPassed ?? 0) + (layered.observed.missionsApproved ?? 0) > 1
+              ? "s"
+              : ""}{" "}
+            validée
+            {(layered.observed.quizzesPassed ?? 0) + (layered.observed.missionsApproved ?? 0) > 1
+              ? "s"
+              : ""}{" "}
+            · {layered.observed.eventsJoined} RSVP
           </span>
         )}
       </div>
@@ -63,6 +71,13 @@ export async function OrientationSection({
           Ton activité montre un niveau{" "}
           <strong>{layered.effectiveLevel}</strong> — tes prochaines
           recommandations en tiennent compte.
+        </p>
+      )}
+
+      {showProgression && layered !== null && layered.domainAffinityShift !== null && (
+        <p className="mb-3 rounded-md border border-border/60 bg-card/40 px-4 py-3 text-sm text-muted-foreground">
+          Tes activités validées t&apos;orientent aussi vers{" "}
+          <strong className="text-foreground">{layered.domainAffinityShift}</strong>.
         </p>
       )}
 

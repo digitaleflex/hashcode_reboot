@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Copy, Gift, Share2, Trophy, Lock, CheckCircle2 } from "lucide-react";
+import { Copy, Gift, Share2, Trophy, Lock, CheckCircle2, QrCode } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -44,18 +45,34 @@ export default function ReferralPage() {
   const [board, setBoard] = React.useState<LeaderboardData | null>(null);
   const [loading, setLoading] = React.useState(true);
 
-  React.useEffect(() => {
-    Promise.all([
-      fetch("/api/referral/balance", { cache: "no-store" }).then((r) => r.json()),
-      fetch("/api/referral/leaderboard", { cache: "no-store" }).then((r) => r.json()),
-    ])
-      .then(([d, b]) => {
-        setData(d);
-        setBoard(b);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+  const load = React.useCallback(async () => {
+    try {
+      const [d, b] = await Promise.all([
+        fetch("/api/referral/balance", { cache: "no-store" }).then((r) => r.json()),
+        fetch("/api/referral/leaderboard", { cache: "no-store" }).then((r) => r.json()),
+      ]);
+      setData(d);
+      setBoard(b);
+    } catch {
+      /* garde les dernières données connues */
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  React.useEffect(() => {
+    void load();
+    // Rafraîchit quand le parrainage est validé ailleurs (autre onglet/admin).
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 30_000);
+    const onFocus = () => void load();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [load]);
 
   const copy = async () => {
     if (!data?.url) return;
@@ -109,9 +126,19 @@ export default function ReferralPage() {
         >
           <Share2 className="size-4" /> Partager sur WhatsApp
         </button>
+
+        <details className="pt-1">
+          <summary className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+            <QrCode className="size-4" aria-hidden />
+            Afficher le QR code
+          </summary>
+          <div className="mt-3 flex justify-center rounded-md bg-white p-3">
+            <QRCodeSVG value={data.url} size={160} aria-label="QR code du lien de parrainage" />
+          </div>
+        </details>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-md border border-border/60 bg-card p-3 text-center">
           <div className="text-2xl font-bold text-foreground">{data.totalReferrals}</div>
           <div className="mono-label text-xs text-muted-foreground">Invités</div>
@@ -215,10 +242,15 @@ export default function ReferralPage() {
           <div className="mono-label text-xs text-muted-foreground mb-3">TES PARRAINAGES</div>
           <ul className="space-y-2">
             {data.referrals.map((r, i) => (
-              <li key={i} className="flex items-center justify-between text-sm">
+              <li key={i} className="flex items-center justify-between gap-3 text-sm">
                 <span className="text-foreground">{r.name}</span>
-                <span className={r.status === "validated" ? "text-lime" : "text-muted-foreground"}>
-                  {r.status === "validated" ? "Validé ✓" : "En attente"}
+                <span className="flex items-center gap-3 text-xs">
+                  <span className="text-muted-foreground">
+                    {new Date(r.createdAt).toLocaleDateString("fr-FR")}
+                  </span>
+                  <span className={r.status === "validated" ? "text-lime" : "text-muted-foreground"}>
+                    {r.status === "validated" ? "Validé ✓" : "En attente"}
+                  </span>
                 </span>
               </li>
             ))}

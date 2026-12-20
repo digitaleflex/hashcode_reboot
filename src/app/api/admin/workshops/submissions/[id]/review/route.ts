@@ -7,6 +7,7 @@ import { audit } from "@/lib/admin-audit";
 import { REVIEW_DECISIONS } from "@/lib/workshops/validation";
 import { sendEmail } from "@/lib/email/transport";
 import { reviewEmail } from "@/lib/workshops/emails";
+import { recordCompetencyEvidence } from "@/lib/competency-evidence";
 import {
   ForbiddenError,
   NotFoundError,
@@ -117,12 +118,14 @@ export async function POST(
   const submissionFull = await db.workshopSubmission.findUnique({
     where: { id },
     select: {
+      memberId: true,
       member: { select: { email: true, firstName: true } },
       deliverable: {
         select: {
           title: true,
           session: {
             select: {
+              id: true,
               week: {
                 select: {
                   workshop: { select: { id: true, title: true } },
@@ -157,6 +160,32 @@ export async function POST(
       category: "transactional",
     }).catch(() => {});
   }
+
+    // Preuves de compétence (best-effort : la revue est déjà validée).
+    if (
+      submissionFull?.deliverable?.session &&
+      (decision === "APPROVED" || decision === "REJECTED")
+    ) {
+      try {
+        await recordCompetencyEvidence({
+          memberId: submissionFull.memberId,
+          sourceType: "WORKSHOP_SUBMISSION",
+          sourceId: id,
+          status: decision === "APPROVED" ? "VALIDATED" : "REJECTED",
+          targets: [
+            { activityType: "SESSION", activityId: submissionFull.deliverable.session.id },
+            {
+              activityType: "WORKSHOP",
+              activityId: submissionFull.deliverable.session.week.workshop.id,
+            },
+          ],
+          evaluator: reviewer,
+          feedback,
+        });
+      } catch (e) {
+        console.error("[competency] workshop evidence failed:", e);
+      }
+    }
 
     return NextResponse.json({ ok: true, review, submission });
   } catch (err) {

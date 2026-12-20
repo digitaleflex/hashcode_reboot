@@ -22,6 +22,7 @@ import {
   ValidationError,
 } from "@/lib/errors";
 import type { AssignmentStatus, SubmissionStatus } from "@/lib/missions/types";
+import { recordCompetencyEvidence } from "@/lib/competency-evidence";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -137,6 +138,24 @@ export async function POST(
       decision: parsed.data.decision,
       by: reviewer,
     });
+
+    // Preuves de compétence (best-effort : la revue est déjà validée).
+    if (outcome.submissionStatus === "APPROVED" || outcome.submissionStatus === "REJECTED") {
+      try {
+        await recordCompetencyEvidence({
+          memberId: submission.memberId,
+          sourceType: "MISSION_SUBMISSION",
+          sourceId: submission.id,
+          status: outcome.submissionStatus === "APPROVED" ? "VALIDATED" : "REJECTED",
+          targets: [{ activityType: "MISSION", activityId: submission.missionId }],
+          evaluator: reviewer,
+          feedback: parsed.data.feedback,
+        });
+      } catch (e) {
+        console.error("[competency] mission evidence failed:", e);
+      }
+    }
+
     return NextResponse.json({ submission: updated, review });
   } catch (err) {
     return errorToResponse(err);

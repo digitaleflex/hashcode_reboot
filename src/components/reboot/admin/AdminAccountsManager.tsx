@@ -10,7 +10,7 @@ import {
   Trash2,
   Loader2,
   AlertCircle,
-  Clock,
+  ShieldOff,
 } from "lucide-react";
 
 /**
@@ -35,19 +35,8 @@ interface AdminRow {
   activeSessions: number;
 }
 
-interface InvitationRow {
-  id: string;
-  email: string;
-  name: string | null;
-  role: "operator" | "viewer";
-  expiresAt: string;
-  invitedBy: string | null;
-  createdAt: string;
-}
-
 export function AdminAccountsManager({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [admins, setAdmins] = React.useState<AdminRow[]>([]);
-  const [invitations, setInvitations] = React.useState<InvitationRow[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -59,7 +48,7 @@ export function AdminAccountsManager({ onSessionExpired }: { onSessionExpired: (
 
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState<
-    { kind: "revoke"; id: string; email: string } | null
+    { kind: "revoke" | "reset2fa"; id: string; email: string } | null
   >(null);
   const [dialogError, setDialogError] = React.useState<string | null>(null);
 
@@ -80,9 +69,8 @@ export function AdminAccountsManager({ onSessionExpired }: { onSessionExpired: (
         setError("Chargement impossible.");
         return;
       }
-      const payload = data as { admins: AdminRow[]; invitations: InvitationRow[] };
+      const payload = data as { admins: AdminRow[] };
       setAdmins(payload.admins);
-      setInvitations(payload.invitations);
     } catch {
       setError("Chargement impossible.");
     } finally {
@@ -178,6 +166,32 @@ export function AdminAccountsManager({ onSessionExpired }: { onSessionExpired: (
       void load();
     } catch {
       setDialogError("Révocation impossible.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleReset2fa = async (id: string) => {
+    setBusyId(id);
+    setError(null);
+    try {
+      const { res, code } = await fetchJson("/api/admin/admins/reset-2fa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ memberId: id }),
+      });
+      if (!res.ok) {
+        setDialogError(
+          code === "SELF_RESET"
+            ? "Impossible sur ton propre compte : utilise tes codes de secours."
+            : "Réinitialisation impossible.",
+        );
+        return;
+      }
+      setPending(null);
+      void load();
+    } catch {
+      setDialogError("Réinitialisation impossible.");
     } finally {
       setBusyId(null);
     }
@@ -281,6 +295,9 @@ export function AdminAccountsManager({ onSessionExpired }: { onSessionExpired: (
                       </span>
                     )}
                     {a.activeSessions > 0 && <span>{a.activeSessions} session(s) active(s)</span>}
+                    <span className={a.twoFactorEnabled ? "text-lime" : "text-amber-400"}>
+                      {a.twoFactorEnabled ? "2FA active" : "2FA inactive"}
+                    </span>
                     {a.banned && <span className="text-destructive">suspendu</span>}
                   </p>
                 </div>
@@ -296,6 +313,21 @@ export function AdminAccountsManager({ onSessionExpired }: { onSessionExpired: (
                     <option value="viewer">Lecteur</option>
                     <option value="operator">Opérateur</option>
                   </select>
+                  {a.twoFactorEnabled && (
+                    <RebootButton
+                      variant="ghost"
+                      size="sm"
+                      disabled={busyId === a.id}
+                      onClick={() => {
+                        setDialogError(null);
+                        setPending({ kind: "reset2fa", id: a.id, email: a.email });
+                      }}
+                      className="gap-1.5 text-muted-foreground hover:text-foreground"
+                    >
+                      <ShieldOff className="size-3.5" aria-hidden />
+                      <span className="hidden sm:inline">Reset 2FA</span>
+                    </RebootButton>
+                  )}
                   <RebootButton
                     variant="ghost"
                     size="sm"
@@ -316,75 +348,31 @@ export function AdminAccountsManager({ onSessionExpired }: { onSessionExpired: (
         )}
       </div>
 
-      {/* Invitations en attente */}
-      {invitations.length > 0 && (
-        <div className="rounded-md border border-border/60 divide-y divide-border/40">
-          <div className="flex items-center gap-2 px-4 py-3">
-            <Clock className="size-4 text-amber-400" aria-hidden />
-            <MonoLabel className="text-muted-foreground">
-              Invitations en attente ({invitations.length})
-            </MonoLabel>
-          </div>
-          <ul className="divide-y divide-border/40">
-            {invitations.map((i) => (
-              <li key={i.id} className="px-4 py-2.5 flex items-center gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm text-foreground truncate font-mono">{i.email}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {i.role === "operator" ? "Opérateur" : "Lecteur"} — expire le{" "}
-                    {new Date(i.expiresAt).toLocaleDateString("fr-FR")}
-                    {i.invitedBy ? ` — invité par ${i.invitedBy}` : ""}
-                  </p>
-                </div>
-                <RebootButton
-                  variant="ghost"
-                  size="sm"
-                  disabled={busyId === i.id}
-                  onClick={() => void handleRevokeInvitation(i)}
-                  className="gap-1.5 text-muted-foreground hover:text-foreground"
-                >
-                  <Trash2 className="size-3.5" aria-hidden />
-                  <span className="hidden sm:inline">Annuler</span>
-                </RebootButton>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
       {pending && (
         <ConfirmDialog
-          title={`Révoquer l'accès admin de ${pending.email} ?`}
-          description="Son compte membre est conservé ; seul l'accès admin est retiré."
-          confirmLabel="Révoquer"
+          title={
+            pending.kind === "revoke"
+              ? `Révoquer l'accès admin de ${pending.email} ?`
+              : `Réinitialiser la 2FA de ${pending.email} ?`
+          }
+          description={
+            pending.kind === "revoke"
+              ? "Son compte membre est conservé ; seul l'accès admin est retiré."
+              : "Le secret TOTP et les codes de secours seront supprimés. La personne devra réenrôler la 2FA à sa prochaine connexion."
+          }
+          confirmLabel={pending.kind === "revoke" ? "Révoquer" : "Réinitialiser"}
           pending={busyId === pending.id}
           error={dialogError}
           onClose={() => {
             if (busyId !== pending.id) setPending(null);
           }}
-          onConfirm={() => void handleRevoke(pending.id)}
+          onConfirm={() =>
+            void (pending.kind === "revoke"
+              ? handleRevoke(pending.id)
+              : handleReset2fa(pending.id))
+          }
         />
       )}
     </div>
   );
-
-  async function handleRevokeInvitation(invitation: InvitationRow) {
-    setBusyId(invitation.id);
-    setError(null);
-    try {
-      const { res } = await fetchJson(
-        `/api/admin/invite?email=${encodeURIComponent(invitation.email)}`,
-        { method: "DELETE" },
-      );
-      if (!res.ok) {
-        setError("Annulation impossible.");
-        return;
-      }
-      void load();
-    } catch {
-      setError("Annulation impossible.");
-    } finally {
-      setBusyId(null);
-    }
-  }
 }

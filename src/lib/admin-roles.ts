@@ -6,10 +6,10 @@
 // ⚠️ CE MODULE DOIT RESTER SANS AUCUN IMPORT (hormis des types inline) :
 // `proxy.ts` s'exécute en Edge runtime et son traçage de build
 // (middleware.js.nft.json en mode standalone) suit le graphe d'imports —
-// importer `@/lib/auth/admin` (qui tire `@prisma/client`) casserait le build
-// de production. Le type `AdminRole` est donc redéclaré ici, en littéral.
+// importer un module qui tire `@prisma/client` casserait le build de
+// production. Le type `AdminRole` est donc redéclaré ici, en littéral.
 
-/** Rôles admin — union TS, identique à celle de `@/lib/auth/admin`. */
+/** Rôles admin partagés par les gardes API et les server components. */
 export type AdminRole = "operator" | "viewer";
 
 /**
@@ -28,6 +28,22 @@ export function normalizeAdminRole(raw: unknown): AdminRole | null {
 }
 
 /**
+ * Matrice de permission admin, logique PURE.
+ *
+ * `operator` passe partout ; `viewer` n'ouvre que les ressources de lecture
+ * (`viewer`). Un rôle absent/inconnu est refusé (fail-closed) : jamais de
+ * défaut vers operator.
+ */
+export function hasAdminPermission(
+  role: AdminRole | null | undefined,
+  required: AdminRole,
+): boolean {
+  if (role !== "operator" && role !== "viewer") return false;
+  if (role === "operator") return true;
+  return required === "viewer";
+}
+
+/**
  * Pages publiques de l'espace admin : uniquement le redirecteur /admin/login
  * (vers /login). Plus de formulaire nominatif, plus de setup 2FA séparé.
  *
@@ -39,6 +55,21 @@ export const PUBLIC_ADMIN_PATHS = ["/admin/login"] as const;
 /** true si le chemin (sans préfixe de locale) est une page publique admin. */
 export function isPublicAdminPath(pathname: string): boolean {
   return (PUBLIC_ADMIN_PATHS as readonly string[]).includes(pathname);
+}
+
+/**
+ * Un operator doit-il passer par l'enrôlement 2FA avant d'ouvrir l'espace ?
+ *
+ * `enforce` vient de `ADMIN_REQUIRE_2FA` : le forçage est activable sans
+ * redéploiement de code et reste désactivé par défaut le temps de la
+ * transition. Les viewers ne sont jamais forcés.
+ */
+export function requiresTwoFactorSetup(params: {
+  role: AdminRole | null;
+  twoFactorEnabled: boolean;
+  enforce: boolean;
+}): boolean {
+  return params.enforce && params.role === "operator" && !params.twoFactorEnabled;
 }
 
 /**

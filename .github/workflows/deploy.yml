@@ -52,6 +52,9 @@ permissions:
 jobs:
   plan:
     name: Plan (dry-run, lecture seule)
+    # Un workflow_run se déclenche aussi sur échec : ne jamais planifier un
+    # déploiement depuis un build non vert.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -99,7 +102,7 @@ jobs:
     # Inactif tant que le dry-run est demandé (défaut sûr).
     if: ${{ vars.DEPLOY_DRY_RUN != 'true' && inputs.dry_run != 'true' }}
     runs-on: [self-hosted, prod-deploy]
-    environment: production
+    environment: Production
     timeout-minutes: 10
     steps:
       # Le checkout Actions NE CONTIENT PAS .env.prod (git-ignoré) : on

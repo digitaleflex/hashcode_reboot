@@ -1,6 +1,9 @@
 # Politique de Branches — hashcode_reboot
 
-## État au 11 décembre 2026
+> **Source de vérité des protections** : [`docs/politique-branches.md`](./politique-branches.md)
+> (rulesets GitHub). Ce document décrit le workflow quotidien.
+
+## État au 20 décembre 2026
 
 - **`main`** est la branche de production **et** d'intégration réelle.
 - **`development` est gelée** (arbitrage C1 : `Qualification` conservée,
@@ -12,7 +15,7 @@
 
 | Branche | Rôle | Deploy | Force-push |
 |---------|------|--------|------------|
-| `main` | Production + intégration | Auto-deploy | ❌ INTERDIT |
+| `main` | Production + intégration | Workflow après merge d'une PR validée | ❌ INTERDIT |
 | `development` | Gelée / archive | — | ❌ INTERDIT |
 | `feature/*`, `fix/*`, `docs/*` | Travaux isolés, courte durée | — | ❌ INTERDIT |
 
@@ -50,4 +53,4 @@ suppression bloqués, résolution des conversations exigée.
 
 ---
 
-*Dernière mise à jour : 2026-12-11*
+*Dernière mise à jour : 2026-12-20*
