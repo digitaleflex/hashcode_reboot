@@ -48,8 +48,9 @@ doit modifier temporairement le ruleset (action tracée) puis le rétablir.
    sauvegarde la DB, pull + migrate + vérifie le schéma + recreate.
 
 Le tag est immuable : jamais `latest`/`main` mobile. `DEPLOY_DRY_RUN=true`
-par défaut ; passer à `false` est un acte volontaire. Un reviewer sur
-l'environment `production` est recommandé.
+par défaut ; passer à `false` est un acte volontaire. L'environment
+`Production` exige une approbation manuelle (reviewer configuré) avant le job
+`deploy`.
 
 ## 5. Maintenance
 
