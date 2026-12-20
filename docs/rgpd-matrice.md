@@ -25,12 +25,18 @@ n'exporte jamais le secret 2FA ni le token de session.
 | Événements analytics bruts | 395 j (13 mois) | `cron/purge` |
 | Logs emails unitaires | 395 j | `cron/purge` |
 | Métriques fournisseur | 395 j | `cron/purge` |
+| `Member` inactif (3 ans sans activité, `updatedAt`) | 1095 j | `cron/purge` : **comptage seul par défaut** ; soft-delete (`deletedAt`) + révocation sessions/2FA uniquement si `MEMBER_RETENTION_PURGE=1` (hors test) |
+| `Member` déjà soft-deleted | conservé | jamais supprimé physiquement (droits, preuves) |
+| `AuditLog`, `Consent`, `Qualification` | non purgés | preuve légale / historique |
+| Sauvegardes PostgreSQL | 14 j locaux (`BACKUP_RETENTION_DAYS`) + copie off-site B2 | `scripts/backup.sh` |
 
 Chaque purge écrit un heartbeat `cron_purge` **et** une ligne `AuditLog`
-`retention.purge` avec les volumes supprimés.
-| `AuditLog`, `Consent`, `Qualification` | non purgés | preuve légale / historique |
-| `Member` soft-deleted | non purgé automatiquement | **point ouvert** : politique de purge à décider |
-| Sauvegardes PostgreSQL | 14 j locaux (`BACKUP_RETENTION_DAYS`) + copie off-site B2 | `scripts/backup.sh` |
+`retention.purge` avec les volumes supprimés (`membersEligible`,
+`membersPurged`, `memberPurgeEnabled`).
+
+**Limite « sauvegardes non réécrites »** : la purge des `Member` (comme toute
+suppression) ne réécrit pas les sauvegardes existantes. Un backup antérieur
+peut encore contenir les données jusqu'à expiration de leur rétention (§3).
 
 Le cron de purge est observable via l'événement `cron_purge` (heartbeat) et
 protégé par `CRON_SECRET`.
@@ -64,9 +70,12 @@ un incident, tracée, puis suivie d'une re-application des suppressions.
 
 ## 6. Points ouverts
 
-1. Décider et automatiser la purge/anonymisation des `Member` soft-deleted
-   (délai, exceptions légales, conservation des preuves).
-2. Aligner la rétention des sauvegardes sur la politique de suppression.
+1. ~~Décider et automatiser la purge/anonymisation des `Member`~~ : règle
+   3 ans d'inactivité implémentée (#291), purge réelle sous opt-in
+   `MEMBER_RETENTION_PURGE=1`. Reste à décider du sort des `Member` déjà
+   soft-deleted et des exceptions légales.
+2. Aligner la rétention des sauvegardes sur la politique de suppression
+   (les sauvegardes ne sont pas réécrites par une purge).
 3. Vérifier les DPA et localisations des sous-traitants ci-dessus.
 4. Mettre à jour la page publique de confidentialité si un délai change.
 5. Ajouter un test d'intégration « fin de traitement » (export/suppression)

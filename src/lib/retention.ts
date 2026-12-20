@@ -13,9 +13,13 @@
  *   - logs d'emails unitaires → 13 mois ;
  *   - métriques fournisseur brutes → 13 mois (les agrégats dashboard restent).
  *
+ * Rétention des Member (#291) : 3 ans d'inactivité (updatedAt) → éligibles à
+ * un soft-delete (deletedAt) + révocation sessions/2FA. Par défaut le cron ne
+ * fait que COMPTER les éligibles (dry-run) ; la purge réelle n'est activée que
+ * par MEMBER_RETENTION_PURGE=1 et reste auditée. Aucune suppression physique.
+ *
  * JAMAIS purgé par ce mécanisme (traçabilité / droits) :
- *   - AuditLog (preuve légale), Consent/Qualification (preuves + historique),
- *     Member (soft-delete + droits via /api/account).
+ *   - AuditLog (preuve légale), Consent/Qualification (preuves + historique).
  *
  * Fonctions pures (testées sans DB dans tests/retention.test.ts) +
  * `purgeExpired` injectable (faux `db` structurel en test).
@@ -30,6 +34,8 @@ export const RETENTION = {
   analyticsDays: 395,
   emailLogDays: 395,
   providerMetricDays: 395,
+  /** Member sans activité (updatedAt) depuis 3 ans → éligible au soft-delete. */
+  memberInactiveDays: 1095,
 } as const;
 
 export interface PurgeCutoffs {
@@ -39,6 +45,8 @@ export interface PurgeCutoffs {
   draftsAbandonedBefore: Date;
   /** Événements/logs/métriques créés avant → supprimables. */
   eventsBefore: Date;
+  /** Members actifs dont la dernière activité est antérieure → éligibles. */
+  membersInactiveBefore: Date;
 }
 
 /** Bornes calculées depuis `now` (injecté pour les tests). */
@@ -48,6 +56,7 @@ export function purgeCutoffs(now: Date = new Date()): PurgeCutoffs {
     draftsCompletedBefore: daysAgo(RETENTION.draftCompletedDays),
     draftsAbandonedBefore: daysAgo(RETENTION.draftAbandonedRelancedDays),
     eventsBefore: daysAgo(RETENTION.analyticsDays),
+    membersInactiveBefore: daysAgo(RETENTION.memberInactiveDays),
   };
 }
 
@@ -57,6 +66,24 @@ export interface PurgeDb {
   analyticsEvent: { deleteMany(a: unknown): Promise<{ count: number }> };
   memberEmailLog: { deleteMany(a: unknown): Promise<{ count: number }> };
   emailProviderMetric: { deleteMany(a: unknown): Promise<{ count: number }> };
+  /**
+   * Member : optionnel pour rester compatible avec les faux `db` existants.
+   * `count` = éligibles, `findMany`/`updateMany` = purge réelle (soft-delete).
+   */
+  member?: {
+    count(a: unknown): Promise<number>;
+    findMany(a: unknown): Promise<Array<{ id: string; email: string }>>;
+    updateMany(a: unknown): Promise<{ count: number }>;
+  };
+  /** Auth liée au Member par email (révocation lors d'une purge réelle). */
+  session?: { deleteMany(a: unknown): Promise<{ count: number }> };
+  user?: {
+    findMany(a: unknown): Promise<Array<{ id: string }>>;
+    updateMany(a: unknown): Promise<{ count: number }>;
+  };
+  twoFactor?: { deleteMany(a: unknown): Promise<{ count: number }> };
+  /** Transaction interactive Prisma (absente des faux `db` simples). */
+  $transaction?<T>(fn: (tx: PurgeDb) => Promise<T>): Promise<T>;
 }
 
 export interface PurgeCounts {
@@ -64,15 +91,84 @@ export interface PurgeCounts {
   analytics: number;
   emailLogs: number;
   providerMetrics: number;
+  /** Members inactifs éligibles (> 3 ans, non déjà soft-deleted). */
+  membersEligible: number;
+  /** Members effectivement soft-deleted (0 en dry-run). */
+  membersPurged: number;
+}
+
+export interface PurgeOptions {
+  /**
+   * Active la purge RÉELLE des members inactifs. Défaut false : dry-run,
+   * aucun member n'est modifié.
+   */
+  purgeMembers?: boolean;
+}
+
+/**
+ * Soft-delete des members inactifs + révocation sessions/2FA, en une
+ * transaction si `db.$transaction` est disponible. Aucune suppression
+ * physique : on renseigne `deletedAt`.
+ */
+async function purgeInactiveMembers(
+  db: PurgeDb,
+  now: Date,
+  where: { deletedAt: null; updatedAt: { lt: Date } },
+): Promise<number> {
+  const run = async (tx: PurgeDb): Promise<number> => {
+    if (!tx.member) return 0;
+    const members = await tx.member.findMany({
+      where,
+      select: { id: true, email: true },
+    });
+    if (members.length === 0) return 0;
+
+    const ids = members.map((m) => m.id);
+    const emails = members.map((m) => m.email);
+    const userIds = tx.user
+      ? (
+          await tx.user.findMany({
+            where: { email: { in: emails } },
+            select: { id: true },
+          })
+        ).map((u) => u.id)
+      : [];
+
+    // deletedAt: null dans le where → idempotent si deux crons se croisent.
+    const updated = await tx.member.updateMany({
+      where: { id: { in: ids }, deletedAt: null },
+      data: { deletedAt: now },
+    });
+
+    if (tx.session) {
+      await tx.session.deleteMany({ where: { user: { email: { in: emails } } } });
+    }
+    if (tx.twoFactor && userIds.length > 0) {
+      await tx.twoFactor.deleteMany({ where: { userId: { in: userIds } } });
+    }
+    if (tx.user && userIds.length > 0) {
+      await tx.user.updateMany({
+        where: { id: { in: userIds } },
+        data: { twoFactorEnabled: false },
+      });
+    }
+    return updated.count;
+  };
+
+  return db.$transaction ? db.$transaction(run) : run(db);
 }
 
 /**
  * Exécute la purge. Ne touche jamais : AuditLog, Consent, Qualification,
- * Member, RateLimit (compteurs vivants), Verification/Session (auth).
+ * RateLimit (compteurs vivants).
+ *
+ * Members : par défaut DRY-RUN (comptage des éligibles seulement). La purge
+ * réelle (soft-delete + révocation) exige `opts.purgeMembers === true`.
  */
 export async function purgeExpired(
   db: PurgeDb,
   now: Date = new Date(),
+  opts: PurgeOptions = {},
 ): Promise<PurgeCounts> {
   const cut = purgeCutoffs(now);
   const [draftsCompleted, draftsAbandoned, analytics, emailLogs, providerMetrics] =
@@ -101,10 +197,25 @@ export async function purgeExpired(
         where: { date: { lt: cut.eventsBefore } },
       }),
     ]);
+
+  const memberWhere = {
+    deletedAt: null as null,
+    updatedAt: { lt: cut.membersInactiveBefore },
+  };
+  const membersEligible = db.member
+    ? await db.member.count({ where: memberWhere })
+    : 0;
+  const membersPurged =
+    opts.purgeMembers === true && membersEligible > 0
+      ? await purgeInactiveMembers(db, now, memberWhere)
+      : 0;
+
   return {
     drafts: draftsCompleted.count + draftsAbandoned.count,
     analytics: analytics.count,
     emailLogs: emailLogs.count,
     providerMetrics: providerMetrics.count,
+    membersEligible,
+    membersPurged,
   };
 }

@@ -1,5 +1,5 @@
 /**
- * Rétention #153 — politique pure, sans DB.
+ * Rétention #153 / #291 — politique pure, sans DB.
  * Run: tsx --test tests/retention.test.ts
  */
 
@@ -16,6 +16,10 @@ import {
 const NOW = new Date("2026-10-15T12:00:00Z");
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86400000);
 
+/**
+ * Faux db « historique » : uniquement les 4 tables techniques.
+ * `member` est volontairement absent → rétro-compatibilité de PurgeDb.
+ */
 function fakeDb(calls: string[]): PurgeDb {
   const table = (name: string, count: number) => ({
     deleteMany: async (args: unknown) => {
@@ -29,6 +33,100 @@ function fakeDb(calls: string[]): PurgeDb {
     memberEmailLog: table("emailLogs", 3),
     emailProviderMetric: table("metrics", 7),
   };
+}
+
+interface FakeMember {
+  id: string;
+  email: string;
+  deletedAt: Date | null;
+  updatedAt: Date;
+}
+
+interface FakeUser {
+  id: string;
+  email: string;
+  twoFactorEnabled: boolean;
+}
+
+/**
+ * Faux db complet : members en mémoire + auth liée par email.
+ * `$transaction` exécute le callback sur le même faux db (les assertions
+ * portent sur l'état final, pas sur l'atomicité du faux).
+ */
+function fakeFullDb(
+  calls: string[],
+  members: FakeMember[],
+  users: FakeUser[],
+): PurgeDb {
+  const db: PurgeDb = {
+    profilingDraft: { deleteMany: async () => ({ count: 0 }) },
+    analyticsEvent: { deleteMany: async () => ({ count: 0 }) },
+    memberEmailLog: { deleteMany: async () => ({ count: 0 }) },
+    emailProviderMetric: { deleteMany: async () => ({ count: 0 }) },
+    member: {
+      count: async (args: any) => {
+        calls.push(`member.count:${JSON.stringify(args)}`);
+        const cutoff: Date = args.where.updatedAt.lt;
+        return members.filter(
+          (m) => m.deletedAt === null && m.updatedAt < cutoff,
+        ).length;
+      },
+      findMany: async (args: any) => {
+        calls.push(`member.findMany:${JSON.stringify(args)}`);
+        const cutoff: Date = args.where.updatedAt.lt;
+        return members
+          .filter((m) => m.deletedAt === null && m.updatedAt < cutoff)
+          .map((m) => ({ id: m.id, email: m.email }));
+      },
+      updateMany: async (args: any) => {
+        calls.push(`member.updateMany:${JSON.stringify(args)}`);
+        const ids = new Set<string>(args.where.id.in);
+        let count = 0;
+        for (const m of members) {
+          if (ids.has(m.id) && m.deletedAt === null) {
+            m.deletedAt = args.data.deletedAt;
+            count++;
+          }
+        }
+        return { count };
+      },
+    },
+    session: {
+      deleteMany: async (args: any) => {
+        calls.push(`session.deleteMany:${JSON.stringify(args)}`);
+        return { count: args.where.user.email.in.length };
+      },
+    },
+    user: {
+      findMany: async (args: any) => {
+        calls.push(`user.findMany:${JSON.stringify(args)}`);
+        const emails = new Set<string>(args.where.email.in);
+        return users
+          .filter((u) => emails.has(u.email))
+          .map((u) => ({ id: u.id }));
+      },
+      updateMany: async (args: any) => {
+        calls.push(`user.updateMany:${JSON.stringify(args)}`);
+        const ids = new Set<string>(args.where.id.in);
+        let count = 0;
+        for (const u of users) {
+          if (ids.has(u.id)) {
+            u.twoFactorEnabled = args.data.twoFactorEnabled;
+            count++;
+          }
+        }
+        return { count };
+      },
+    },
+    twoFactor: {
+      deleteMany: async (args: any) => {
+        calls.push(`twoFactor.deleteMany:${JSON.stringify(args)}`);
+        return { count: args.where.userId.in.length };
+      },
+    },
+    $transaction: async (fn) => fn(db),
+  };
+  return db;
 }
 
 describe("politique : durées versionnées", () => {
@@ -47,6 +145,14 @@ describe("politique : durées versionnées", () => {
     assert.ok(cut.draftsAbandonedBefore < cut.draftsCompletedBefore);
     assert.ok(cut.eventsBefore < cut.draftsAbandonedBefore);
   });
+
+  test("member : 3 ans d'inactivité", () => {
+    assert.equal(RETENTION.memberInactiveDays, 1095);
+    assert.equal(
+      purgeCutoffs(NOW).membersInactiveBefore.getTime(),
+      daysAgo(1095).getTime(),
+    );
+  });
 });
 
 describe("purgeExpired : périmètre strict", () => {
@@ -58,6 +164,9 @@ describe("purgeExpired : périmètre strict", () => {
       analytics: 5,
       emailLogs: 3,
       providerMetrics: 7,
+      // Pas de `member` injecté → aucun membre compté ni purgé.
+      membersEligible: 0,
+      membersPurged: 0,
     });
     assert.equal(calls.length, 5);
     for (const c of calls) {
@@ -75,5 +184,72 @@ describe("purgeExpired : périmètre strict", () => {
       calls.some((c) => c.startsWith("metrics:") && c.includes('"date"')),
       "métriques au champ date",
     );
+  });
+
+  test("dry-run par défaut : compte mais ne modifie aucun membre", async () => {
+    const calls: string[] = [];
+    const members: FakeMember[] = [
+      { id: "m1", email: "old@example.com", deletedAt: null, updatedAt: daysAgo(1200) },
+    ];
+    const users: FakeUser[] = [
+      { id: "u1", email: "old@example.com", twoFactorEnabled: true },
+    ];
+    const db = fakeFullDb(calls, members, users);
+
+    const counts = await purgeExpired(db, NOW);
+
+    assert.equal(counts.membersEligible, 1);
+    assert.equal(counts.membersPurged, 0);
+    assert.equal(members[0].deletedAt, null, "aucun soft-delete en dry-run");
+    assert.equal(users[0].twoFactorEnabled, true, "2FA intact en dry-run");
+    assert.ok(!calls.some((c) => c.startsWith("session.deleteMany:")));
+    assert.ok(!calls.some((c) => c.startsWith("twoFactor.deleteMany:")));
+    assert.ok(!calls.some((c) => c.startsWith("member.updateMany:")));
+    // Comptage ciblé : actifs seulement, cutoff sur updatedAt.
+    const countCall = calls.find((c) => c.startsWith("member.count:"));
+    assert.ok(countCall);
+    assert.ok(countCall.includes('"deletedAt":null'));
+    assert.ok(countCall.includes('"updatedAt"'));
+  });
+
+  test("purge réelle : seulement les membres éligibles, déjà supprimés exclus", async () => {
+    const calls: string[] = [];
+    const members: FakeMember[] = [
+      // Éligible : inactif > 3 ans, actif.
+      { id: "m1", email: "old@example.com", deletedAt: null, updatedAt: daysAgo(1200) },
+      // Récent : protégé.
+      { id: "m2", email: "recent@example.com", deletedAt: null, updatedAt: daysAgo(10) },
+      // Déjà soft-deleted : exclu même si très ancien.
+      { id: "m3", email: "gone@example.com", deletedAt: daysAgo(5), updatedAt: daysAgo(2000) },
+    ];
+    const users: FakeUser[] = [
+      { id: "u1", email: "old@example.com", twoFactorEnabled: true },
+      { id: "u2", email: "recent@example.com", twoFactorEnabled: true },
+      { id: "u3", email: "gone@example.com", twoFactorEnabled: true },
+    ];
+    const db = fakeFullDb(calls, members, users);
+
+    const counts = await purgeExpired(db, NOW, { purgeMembers: true });
+
+    assert.equal(counts.membersEligible, 1);
+    assert.equal(counts.membersPurged, 1);
+    assert.ok(members[0].deletedAt instanceof Date, "éligible soft-deleted");
+    assert.equal(members[1].deletedAt, null, "récent intact");
+    assert.equal(members[2].deletedAt!.getTime(), daysAgo(5).getTime(), "déjà supprimé inchangé");
+    // Sessions révoquées uniquement pour l'email éligible.
+    const sessionCall = calls.find((c) => c.startsWith("session.deleteMany:"));
+    assert.ok(sessionCall);
+    assert.ok(sessionCall.includes("old@example.com"));
+    assert.ok(!sessionCall.includes("recent@example.com"));
+    // 2FA du user lié supprimé + flag désactivé.
+    const twoFactorCall = calls.find((c) => c.startsWith("twoFactor.deleteMany:"));
+    assert.ok(twoFactorCall);
+    assert.ok(twoFactorCall.includes('"u1"'));
+    assert.ok(!twoFactorCall.includes('"u2"'));
+    assert.equal(users[0].twoFactorEnabled, false);
+    assert.equal(users[1].twoFactorEnabled, true);
+    // Jamais de suppression physique : updateMany, pas deleteMany sur member.
+    assert.ok(!calls.some((c) => c.startsWith("member.deleteMany:")));
+    assert.ok(calls.some((c) => c.startsWith("member.updateMany:")));
   });
 });
