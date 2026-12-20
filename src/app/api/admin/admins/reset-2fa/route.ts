@@ -84,6 +84,9 @@ export async function POST(req: NextRequest) {
           metadata: JSON.stringify({ email: target.email }),
         },
       }),
+      // Le secret est supprimé : on coupe aussi les sessions ouvertes pour
+      // forcer un nouveau login + ré-enrôlement.
+      db.session.deleteMany({ where: { user: { email: target.email } } }),
     ]);
 
     return NextResponse.json({ ok: true });

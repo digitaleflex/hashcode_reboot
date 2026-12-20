@@ -165,6 +165,9 @@ export async function PATCH(req: NextRequest) {
           metadata: JSON.stringify({ from: currentRole, to: nextRole }),
         },
       }),
+      // Un changement de rôle prend effet immédiatement : les sessions
+      // existantes de la personne sont révoquées (re-login OTP).
+      db.session.deleteMany({ where: { user: { email: target.email } } }),
     ]);
 
     return NextResponse.json({ ok: true, id: target.id, role: nextRole });
@@ -236,6 +239,7 @@ export async function DELETE(req: NextRequest) {
           metadata: JSON.stringify({ email: target.email, role: currentRole }),
         },
       }),
+      db.session.deleteMany({ where: { user: { email: target.email } } }),
     ]);
 
     return NextResponse.json({ ok: true, id: target.id });

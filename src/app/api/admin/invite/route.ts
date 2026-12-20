@@ -76,6 +76,15 @@ export async function POST(req: NextRequest) {
 
     const actor = await getAdminIdentity(req);
 
+    // Pas de modification de son propre rôle ici (même règle que PATCH
+    // /api/admin/admins) : un operator ne se rétrograde pas lui-même.
+    if (member.email.toLowerCase() === actor.trim().toLowerCase()) {
+      return NextResponse.json(
+        { error: "SELF_REVOKE", code: "SELF_REVOKE" },
+        { status: 409 },
+      );
+    }
+
     // Rétrogradation operator → viewer : le dernier operator est protégé.
     if (currentRole) {
       const operatorCount = await db.member.count({
@@ -115,6 +124,7 @@ export async function POST(req: NextRequest) {
           }),
         },
       }),
+      db.session.deleteMany({ where: { user: { email: member.email } } }),
     ]);
 
     return NextResponse.json({

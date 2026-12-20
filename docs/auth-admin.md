@@ -34,6 +34,10 @@ est redirigé vers `/login` par le layout admin.
 La matrice de permission est pure et testée :
 `hasAdminPermission(role, required)` dans `src/lib/admin-roles.ts`.
 
+Un changement de rôle, une révocation d'accès ou un reset 2FA **révoque les
+sessions** de la personne concernée : l'effet est immédiat, elle se reconnecte
+par OTP.
+
 ---
 
 ## 2. Pages `/admin/**`
