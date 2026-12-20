@@ -4,6 +4,7 @@ import { getSession } from "@/lib/account-auth";
 import { rateLimit, rateKey } from "@/lib/rate-limit";
 import { DISCORD_COLOR_OK, sendDiscordAlert } from "@/lib/discord";
 import { exchangeReward } from "@/lib/rewards";
+import { sendRewardExchangeEmail } from "@/lib/email/builders";
 import {
   AuthError,
   RateLimitError,
@@ -57,6 +58,21 @@ export async function POST(req: NextRequest) {
           `pour ${result.reward.costPoints} points. Nouveau solde : ${result.newBalance}.`,
         color: DISCORD_COLOR_OK,
       });
+    } catch {
+      /* ignore */
+    }
+
+    // Confirmation membre (best-effort, jamais bloquante).
+    try {
+      const base = process.env.NEXT_PUBLIC_SITE_URL || "https://reboot.joinhashcode.com";
+      void sendRewardExchangeEmail({
+        to: memberEmail,
+        firstName: memberName,
+        rewardName: result.reward.name,
+        costPoints: result.reward.costPoints,
+        newBalance: result.newBalance,
+        rewardsUrl: `${base.replace(/\/$/, "")}/dashboard/rewards`,
+      }).catch(() => {});
     } catch {
       /* ignore */
     }

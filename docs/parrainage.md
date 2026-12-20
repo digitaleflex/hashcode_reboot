@@ -34,8 +34,10 @@ npm run test:referral   # seuils et progression des badges
 - Concurrence (base locale uniquement, skip si `DATABASE_URL` non locale) :
   `tests/concurrency.integration.test.ts` — 5 crédits simultanés → un seul
   ledger ; 2 échanges simultanés → un seul succès, stock 0, solde ≥ 0.
+- E2E anonyme : `tests/e2e/referral.spec.ts` (parrainage + récompenses
+  redirigent vers `/login`).
+- Emails : points gagnés, badge débloqué, récompense échangée.
 
 ## 4. Reste avant de clôturer les issues de parrainage
 
-1. Vérification des écrans membre (badges, classement, historique).
-2. Preuve de déploiement, puis clôture de #278–#282 et #290.
+1. Preuve de déploiement, puis clôture de #278–#282 et #290.

@@ -1,5 +1,9 @@
 import { db } from "@/lib/db";
-import { sendReferralRewardEmail } from "@/lib/email/builders";
+import { computeReferralBadges } from "@/lib/referral-badges";
+import {
+  sendReferralBadgeEmail,
+  sendReferralRewardEmail,
+} from "@/lib/email/builders";
 
 /** Points crédités au parrain quand un filleul est validé. */
 export const REFERRAL_POINTS = 100;
@@ -57,6 +61,23 @@ export async function creditReferralPoints(refereeId: string): Promise<void> {
         balance: agg._sum.delta ?? 0,
         rewardsUrl: `${base.replace(/\/$/, "")}/dashboard/rewards`,
       });
+
+      // Badge éventuellement débloqué par CE parrainage (avant/après).
+      const validatedCount = await db.referral.count({
+        where: { referrerId: referral.referrerId, status: "validated" },
+      });
+      const now = computeReferralBadges(validatedCount);
+      const before = computeReferralBadges(Math.max(0, validatedCount - 1));
+      const unlocked = now.find((b, i) => b.unlocked && !before[i].unlocked);
+      if (unlocked) {
+        await sendReferralBadgeEmail({
+          to: referral.referrer.email,
+          firstName: referral.referrer.firstName,
+          badgeLabel: unlocked.label,
+          threshold: unlocked.threshold,
+          referralUrl: `${base.replace(/\/$/, "")}/dashboard/referral`,
+        });
+      }
     } catch {
       /* email best-effort */
     }

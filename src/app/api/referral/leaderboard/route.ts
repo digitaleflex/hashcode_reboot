@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/account-auth";
 import { db } from "@/lib/db";
 import { REFERRAL_POINTS } from "@/lib/referral";
@@ -16,11 +16,16 @@ const TOP_N = 10;
  * N'expose que le prénom (jamais l'email) et des compteurs agrégés.
  * Le rang du membre connecté est renvoyé séparément (`me`).
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const session = await getSession();
     if (!session) throw new AuthError("Non authentifié.", "UNAUTHENTICATED");
     const memberId = session.member.id;
+
+    const rawLimit = Number(req.nextUrl.searchParams.get("limit"));
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(50, Math.max(1, Math.floor(rawLimit)))
+      : TOP_N;
 
     const grouped = await db.referral.groupBy({
       by: ["referrerId"],
@@ -32,7 +37,7 @@ export async function GET() {
       .map((g) => ({ memberId: g.referrerId, validated: g._count.referrerId }))
       .sort((a, b) => b.validated - a.validated);
 
-    const top = counts.slice(0, TOP_N);
+    const top = counts.slice(0, limit);
     const topMembers = await db.member.findMany({
       where: { id: { in: top.map((t) => t.memberId) }, deletedAt: null },
       select: { id: true, firstName: true },
@@ -58,7 +63,7 @@ export async function GET() {
             points: counts[myIndex].validated * REFERRAL_POINTS,
           };
 
-    return NextResponse.json({ ok: true, leaderboard, me });
+    return NextResponse.json({ ok: true, leaderboard, me, total: counts.length });
   } catch (err) {
     return errorToResponse(err);
   }

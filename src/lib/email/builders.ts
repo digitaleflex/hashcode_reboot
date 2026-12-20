@@ -1408,6 +1408,94 @@ export async function sendReferralRewardEmail({
   });
 }
 
+export interface ReferralBadgeEmailInput {
+  to: string;
+  firstName: string;
+  badgeLabel: string;
+  threshold: number;
+  referralUrl: string;
+}
+
+/** Badge de parrainage débloqué. */
+export async function sendReferralBadgeEmail({
+  to,
+  firstName,
+  badgeLabel,
+  threshold,
+  referralUrl,
+}: ReferralBadgeEmailInput): Promise<SendEmailResult> {
+  const name = escapeHtml(firstName.trim() || "toi");
+  const badge = escapeHtml(badgeLabel);
+  const safeUrl = escapeHtml(referralUrl.trim());
+  const subject = `Badge débloqué : ${badgeLabel}`;
+  const text = [
+    `Bravo ${firstName.trim() || "toi"} !`,
+    "",
+    `Tu débloques le badge « ${badgeLabel} » (${threshold} parrainage(s) validé(s)).`,
+    "",
+    `Voir ton parrainage : ${referralUrl}`,
+    "",
+    "L'équipe HASHCODE",
+  ].join("\n");
+  const inner = [
+    `<tr><td style="padding:24px 32px 28px 32px;background-color:#141414;">`,
+    monoLabel("BADGE DÉBLOQUÉ"),
+    `<h1 style="margin:0 0 12px 0;font-family:${MAIL_FONT};font-size:22px;line-height:1.25;font-weight:800;color:#F8FAFC;">Bravo ${name} !</h1>`,
+    `<p style="margin:0 0 16px 0;font-family:${MAIL_FONT};font-size:15px;line-height:1.65;color:#F8FAFC;">Tu débloques le badge <strong style="color:#C5F441;">${badge}</strong> grâce à tes parrainages validés.</p>`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0;"><tr><td align="center" style="padding:0;">`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;"><tr><td align="center" bgcolor="#C5F441" style="background-color:#C5F441;border-radius:8px;padding:14px 32px;">`,
+    `<a href="${safeUrl}" target="_blank" rel="noopener" style="font-family:${MAIL_FONT};font-size:16px;font-weight:800;color:#0A0A0A;text-decoration:none;display:inline-block;">Voir mon parrainage</a>`,
+    `</td></tr></table></td></tr></table>`,
+    `</td></tr>`,
+  ].join("");
+  return sendEmail({ to, subject, html: emailShell(subject, inner), text, category: "marketing" });
+}
+
+export interface RewardExchangeEmailInput {
+  to: string;
+  firstName: string;
+  rewardName: string;
+  costPoints: number;
+  newBalance: number;
+  rewardsUrl: string;
+}
+
+/** Confirmation d'échange de points contre une récompense. */
+export async function sendRewardExchangeEmail({
+  to,
+  firstName,
+  rewardName,
+  costPoints,
+  newBalance,
+  rewardsUrl,
+}: RewardExchangeEmailInput): Promise<SendEmailResult> {
+  const name = escapeHtml(firstName.trim() || "toi");
+  const reward = escapeHtml(rewardName);
+  const safeUrl = escapeHtml(rewardsUrl.trim());
+  const subject = `Récompense échangée : ${rewardName}`;
+  const text = [
+    `Bonjour ${firstName.trim() || "toi"},`,
+    "",
+    `Ton échange « ${rewardName} » est confirmé (-${costPoints} points). Nouveau solde : ${newBalance}.`,
+    "",
+    `Voir le catalogue : ${rewardsUrl}`,
+    "",
+    "L'équipe HASHCODE",
+  ].join("\n");
+  const inner = [
+    `<tr><td style="padding:24px 32px 28px 32px;background-color:#141414;">`,
+    monoLabel("RÉCOMPENSE ÉCHANGÉE"),
+    `<h1 style="margin:0 0 12px 0;font-family:${MAIL_FONT};font-size:22px;line-height:1.25;font-weight:800;color:#F8FAFC;">C'est validé, ${name}.</h1>`,
+    `<p style="margin:0 0 16px 0;font-family:${MAIL_FONT};font-size:15px;line-height:1.65;color:#F8FAFC;">Ton échange <strong style="color:#C5F441;">${reward}</strong> est confirmé (−${costPoints} points). Ton nouveau solde est de <strong>${newBalance} points</strong>.</p>`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0;"><tr><td align="center" style="padding:0;">`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;"><tr><td align="center" bgcolor="#C5F441" style="background-color:#C5F441;border-radius:8px;padding:14px 32px;">`,
+    `<a href="${safeUrl}" target="_blank" rel="noopener" style="font-family:${MAIL_FONT};font-size:16px;font-weight:800;color:#0A0A0A;text-decoration:none;display:inline-block;">Voir le catalogue</a>`,
+    `</td></tr></table></td></tr></table>`,
+    `</td></tr>`,
+  ].join("");
+  return sendEmail({ to, subject, html: emailShell(subject, inner), text, category: "transactional" });
+}
+
 /* ── Mentorat (#287) ───────────────────────────────────────────────────── */
 
 export interface MentoringRequestReceivedInput {
