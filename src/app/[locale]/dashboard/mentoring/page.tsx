@@ -169,6 +169,20 @@ export default function DashboardMentoring() {
     }
   }
 
+  async function respondAssignment(mentorshipId: string, action: "accept" | "decline") {
+    setActing(`respond-${mentorshipId}`);
+    try {
+      await fetch("/api/account/mentoring/assignment", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mentorshipId, action }),
+      });
+      await load();
+    } finally {
+      setActing(null);
+    }
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-background p-8">
@@ -204,9 +218,17 @@ export default function DashboardMentoring() {
             <div className="flex items-center gap-3">
               <CheckCircle2 className="size-6 text-lime" aria-hidden />
               <span className="font-medium text-foreground">
-                Mentorat {mentorship.status === "PAUSED" ? "en pause" : "actif"}
+                {mentorship.status === "PENDING"
+                  ? "Mentor proposé"
+                  : `Mentorat ${mentorship.status === "PAUSED" ? "en pause" : "actif"}`}
               </span>
             </div>
+            {mentorship.status === "PENDING" && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                En attente de la confirmation du mentor. Tu recevras un email dès
+                qu&apos;il aura accepté.
+              </p>
+            )}
             <p className="mt-2 text-sm text-muted-foreground">
               Accompagné·e par{" "}
               <span className="text-foreground">
@@ -389,6 +411,27 @@ export default function DashboardMentoring() {
                   </span>
                 </div>
 
+                {m.status === "PENDING" && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void respondAssignment(m.id, "accept")}
+                      disabled={acting === `respond-${m.id}`}
+                      className="min-h-[40px] rounded-md bg-lime px-3 text-sm font-medium text-background hover:bg-lime/90 disabled:opacity-40"
+                    >
+                      Accepter le mentorat
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void respondAssignment(m.id, "decline")}
+                      disabled={acting === `respond-${m.id}`}
+                      className="min-h-[40px] rounded-md border border-border px-3 text-sm text-muted-foreground hover:text-destructive disabled:opacity-40"
+                    >
+                      Refuser
+                    </button>
+                  </div>
+                )}
+
                 {m.sessions.length > 0 && (
                   <ul className="mt-3 space-y-2">
                     {m.sessions.map((s) => (
@@ -419,6 +462,7 @@ export default function DashboardMentoring() {
                   </ul>
                 )}
 
+                {m.status !== "PENDING" && (
                 <div className="mt-3 flex flex-wrap items-end gap-2">
                   <label className="text-xs text-muted-foreground">
                     <span className="mb-1 block">Planifier une séance</span>
@@ -440,6 +484,7 @@ export default function DashboardMentoring() {
                     {acting === `schedule-${m.id}` ? "Planification…" : "Planifier"}
                   </button>
                 </div>
+                )}
               </article>
             ))}
           </div>

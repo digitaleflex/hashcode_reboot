@@ -171,6 +171,20 @@ export default function AdminMentoringPage() {
     }
   }
 
+  async function declineRequest(requestId: string) {
+    setActing(`decline-${requestId}`);
+    try {
+      const { error: err } = await fetchJson("/api/admin/mentoring", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "decline", requestId }),
+      });
+      if (!err) await load();
+    } finally {
+      setActing(null);
+    }
+  }
+
   async function assign(mentorId: string, menteeId: string) {
     setActing(`assign-${mentorId}`);
     try {
@@ -446,6 +460,13 @@ export default function AdminMentoringPage() {
                         {expanded ? "Masquer" : "Suggérer un mentor"}
                       </button>
                     )}
+                    <button
+                      onClick={() => void declineRequest(r.id)}
+                      disabled={acting === `decline-${r.id}`}
+                      className="inline-flex items-center rounded-md border border-border px-3 min-h-[44px] text-sm text-muted-foreground hover:text-destructive disabled:opacity-40"
+                    >
+                      Refuser
+                    </button>
                   </div>
                 </div>
 

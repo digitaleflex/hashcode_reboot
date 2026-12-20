@@ -47,7 +47,7 @@
     "test:retention": "tsx --test tests/retention.test.ts",
     "test:missions-engine": "tsx --test tests/missions-engine.test.ts",
     "test:admin-roles": "tsx --test tests/admin-roles.test.ts",
-    "test:mentoring": "tsx --test tests/mentoring-request.test.ts",
+    "test:mentoring": "tsx --test tests/mentoring-request.test.ts tests/mentoring.test.ts",
     "test:referral": "tsx --test tests/referral-badges.test.ts",
     "test:competencies": "tsx --test tests/competencies.test.ts",
     "seed:competencies": "tsx scripts/seed-competencies.ts",

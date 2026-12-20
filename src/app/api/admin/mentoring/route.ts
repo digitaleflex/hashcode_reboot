@@ -8,6 +8,7 @@ import { bodyLimit } from "@/lib/body-limit";
 import { audit } from "@/lib/admin-audit";
 import { suggestMentors, type MentorProfile } from "@/lib/matching";
 import { parseMentoringDomains } from "@/lib/mentoring-options";
+import { canAdminDeclineRequest } from "@/lib/mentoring";
 import { sendMentoringAssignedEmail } from "@/lib/email/builders";
 import {
   ConflictError,
@@ -41,10 +42,17 @@ const endSchema = z.object({
   mentorshipId: z.string().min(1),
 });
 
+const declineSchema = z.object({
+  action: z.literal("decline"),
+  requestId: z.string().min(1),
+  reason: z.string().trim().max(500).optional(),
+});
+
 const postSchema = z.discriminatedUnion("action", [
   assignSchema,
   contactedSchema,
   endSchema,
+  declineSchema,
 ]);
 
 /**
@@ -101,7 +109,7 @@ export async function GET(req: NextRequest) {
           createdAt: true,
           mentorContactedAt: true,
           mentorshipsAsMentee: {
-            where: { status: { in: ["ACTIVE", "PAUSED"] } },
+            where: { status: { in: ["PENDING", "ACTIVE", "PAUSED"] } },
             select: {
               id: true,
               status: true,
@@ -358,7 +366,7 @@ export async function POST(req: NextRequest) {
     const parsed = postSchema.safeParse(body);
     if (!parsed.success) {
       throw new ValidationError(
-        "action requise : assign | contacted | end (avec les champs correspondants).",
+        "action requise : assign | contacted | end | decline (avec les champs correspondants).",
         parsed.error.flatten(),
       );
     }
@@ -395,7 +403,7 @@ export async function POST(req: NextRequest) {
       }
 
       const existing = await db.mentorship.findFirst({
-        where: { mentorId, menteeId, status: { in: ["ACTIVE", "PAUSED"] } },
+        where: { mentorId, menteeId, status: { in: ["PENDING", "ACTIVE", "PAUSED"] } },
         select: { id: true },
       });
       if (existing) {
@@ -406,7 +414,8 @@ export async function POST(req: NextRequest) {
       // transaction : jamais un mentor assigné avec une demande encore ouverte.
       const mentorship = await db.$transaction(async (tx) => {
         const created = await tx.mentorship.create({
-          data: { mentorId, menteeId, frequency, status: "ACTIVE" },
+          // PENDING : le mentor doit accepter avant que le suivi soit actif.
+          data: { mentorId, menteeId, frequency, status: "PENDING" },
           select: { id: true, status: true, frequency: true, startedAt: true },
         });
         await tx.mentorshipRequest.updateMany({
@@ -445,6 +454,51 @@ export async function POST(req: NextRequest) {
       ]).catch(() => {});
 
       return NextResponse.json({ ok: true, mentorship }, { status: 201 });
+    }
+
+    if (action.action === "decline") {
+      const rl = await rateLimit(`admin-mentoring-decline:${rateKey(req)}`, {
+        capacity: 60,
+        windowMs: 60_000,
+      });
+      if (!rl.ok) {
+        throw new RateLimitError("Trop de requêtes.", rl.retryAfterMs);
+      }
+
+      const request = await db.mentorshipRequest.findUnique({
+        where: { id: action.requestId },
+        select: {
+          id: true,
+          memberId: true,
+          status: true,
+          matchedMentorshipId: true,
+        },
+      });
+      if (!request) throw new NotFoundError("Demande introuvable.");
+      if (!canAdminDeclineRequest(request.status)) {
+        throw new ConflictError("Cette demande est déjà close.");
+      }
+
+      await db.$transaction([
+        db.mentorshipRequest.update({
+          where: { id: request.id },
+          data: { status: "CANCELLED" },
+        }),
+        ...(request.matchedMentorshipId
+          ? [
+              db.mentorship.updateMany({
+                where: { id: request.matchedMentorshipId, status: "PENDING" },
+                data: { status: "DECLINED" },
+              }),
+            ]
+          : []),
+      ]);
+
+      await audit("mentoring.request-declined", "member", request.memberId, {
+        requestId: request.id,
+        reason: action.reason ?? null,
+      });
+      return NextResponse.json({ ok: true, status: "CANCELLED" });
     }
 
     if (action.action === "contacted") {

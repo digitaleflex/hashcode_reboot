@@ -142,10 +142,11 @@ export default function MentoringSetupPage() {
           <div className="mt-8 rounded-xl border border-lime/40 bg-lime/5 p-5 text-sm">
             <p className="flex items-center gap-2 font-medium text-lime">
               <CheckCircle2 className="size-5" aria-hidden />
-              Tu as déjà un mentor actif
+              Tu as déjà un mentorat en cours
             </p>
             <p className="mt-2 text-muted-foreground">
-              Retrouve le suivi de ton mentorat depuis ton espace.
+              Une affectation est peut-être encore en attente de confirmation du
+              mentor. Retrouve le suivi depuis ton espace.
             </p>
             <Link
               href="/dashboard/mentoring"

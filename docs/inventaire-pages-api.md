@@ -65,7 +65,7 @@
 | Public / auth | `/verify-email` | `src/app/[locale]/verify-email/page.tsx` |
 | Public / auth | `/verify-otp` | `src/app/[locale]/verify-otp/page.tsx` |
 
-## API (120)
+## API (121)
 
 | Domaine | Route | Méthodes | Garde (indice) |
 |---|---|---|---|
@@ -76,6 +76,7 @@
 | Compte membre | `/api/account/export` | GET | membre |
 | Compte membre | `/api/account/me` | GET | membre |
 | Compte membre | `/api/account/mentoring` | GET, POST, DELETE | membre |
+| Compte membre | `/api/account/mentoring/assignment` | PATCH | membre |
 | Compte membre | `/api/account/mentoring/sessions` | POST, PATCH | membre |
 | Compte membre | `/api/account/missions` | GET | membre |
 | Compte membre | `/api/account/orientation` | GET | membre |

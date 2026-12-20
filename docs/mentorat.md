@@ -15,15 +15,19 @@
 3. La demande part en `PENDING`. Le membre peut la modifier (même formulaire,
    mise à jour) ou l'annuler tant qu'elle n'est pas assignée.
 4. Un admin `operator` suggère un mentor (score de matching) puis assigne.
-   La demande passe alors `MATCHED` dans la même transaction que la création
-   du `Mentorship`.
+   La demande passe `MATCHED` dans la même transaction que la création du
+   `Mentorship` (`PENDING`).
+5. Le **mentor** accepte (`ACTIVE`) ou refuse (`DECLINED`) depuis son espace.
+   Un refus remet la demande en `PENDING` pour un autre mentor.
+6. L'admin peut aussi refuser une demande (`CANCELLED`) depuis l'onglet
+   Demandes.
 
 ## 2. Données
 
 | Modèle | Rôle |
 |---|---|
 | `MentorshipRequest` | Demande + préférences (`domains` JSON, `goals`, `availability`, `frequency`, `format`, statut) |
-| `Mentorship` | Lien mentor/mentoré (`ACTIVE`, `PAUSED`, `ENDED`) |
+| `Mentorship` | Lien mentor/mentoré (`PENDING`, `ACTIVE`, `PAUSED`, `ENDED`, `DECLINED`) |
 | `MentorshipSession` | Séances planifiées, notes, note 1-5 |
 
 Champs historiques de `Member` maintenus à jour lors d'une demande :
@@ -39,6 +43,7 @@ Champs historiques de `Member` maintenus à jour lors d'une demande :
 | `/api/account/mentoring` | GET | Mentor actif + séances, dernière demande, historique |
 | `/api/account/mentoring` | POST | Crée/met à jour la demande `PENDING` (rate-limit 5 / 10 min) |
 | `/api/account/mentoring` | DELETE | Annule la demande `PENDING` |
+| `/api/account/mentoring/assignment` | PATCH `{mentorshipId, action:"accept"\|"decline"}` | Le mentor confirme ou refuse |
 
 Validation : `src/lib/mentoring-request.ts` (Zod strict). Options partagées
 UI/API : `src/lib/mentoring-options.ts`.
@@ -49,7 +54,8 @@ UI/API : `src/lib/mentoring-options.ts`.
 |---|---|---|
 | `/api/admin/mentoring?view=requests` | GET | Demandes `PENDING` + profil membre |
 | `/api/admin/mentoring?view=match&menteeId=…` | GET | Top 5 mentors suggérés |
-| `/api/admin/mentoring` | POST `{action:"assign"}` | Crée le `Mentorship` + clôt la demande |
+| `/api/admin/mentoring` | POST `{action:"assign"}` | Crée le `Mentorship` `PENDING` + clôt la demande |
+| `/api/admin/mentoring` | POST `{action:"decline", requestId}` | Refuse une demande (`CANCELLED`) |
 | `/api/admin/mentoring` | POST `{action:"end"}` | Termine un suivi |
 
 ## 4. Espace mentor et séances (v2)
@@ -69,8 +75,9 @@ UI/API : `src/lib/mentoring-options.ts`.
 
 ## 5. Limites restantes
 
-- Le mentor ne peut pas accepter/refuser un suivi : l'assignation est admin.
+- Pas de compte rendu structuré ni de bilan de clôture (seuls `notes` et la
+  note 1-5 existent).
 - Pas de modification/suppression d'une séance, ni de lien visio stocké.
 - Pas d'email admin à la réception d'une nouvelle demande.
 - Pas de tests d'intégration/E2E mentorat (unitaires : validation des
-  préférences et sérialisation des domaines).
+  préférences, sérialisation des domaines et machine à états).

@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
 
     const [mentorship, request, history, mentees] = await Promise.all([
       db.mentorship.findFirst({
-        where: { menteeId: session.memberId, status: { in: ["ACTIVE", "PAUSED"] } },
+        where: { menteeId: session.memberId, status: { in: ["PENDING", "ACTIVE", "PAUSED"] } },
         orderBy: { startedAt: "desc" },
         select: {
           id: true,
@@ -87,7 +87,7 @@ export async function GET(req: NextRequest) {
       }),
       // Espace mentor : les suivis où le membre accompagne quelqu'un.
       db.mentorship.findMany({
-        where: { mentorId: session.memberId, status: { in: ["ACTIVE", "PAUSED"] } },
+        where: { mentorId: session.memberId, status: { in: ["PENDING", "ACTIVE", "PAUSED"] } },
         orderBy: { startedAt: "desc" },
         select: {
           id: true,
@@ -172,7 +172,7 @@ export async function POST(req: NextRequest) {
     const { domains, goals, availability, frequency, format } = parsed.data;
 
     const active = await db.mentorship.findFirst({
-      where: { menteeId: session.memberId, status: { in: ["ACTIVE", "PAUSED"] } },
+      where: { menteeId: session.memberId, status: { in: ["PENDING", "ACTIVE", "PAUSED"] } },
       select: { id: true },
     });
     if (active) {
