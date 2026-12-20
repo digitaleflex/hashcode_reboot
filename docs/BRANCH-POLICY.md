@@ -1,10 +1,13 @@
 # Politique de Branches — hashcode_reboot
 
+> **Source de vérité des protections** : [`docs/politique-branches.md`](./politique-branches.md)
+> (rulesets GitHub). Ce document décrit le workflow quotidien.
+
 ## Règles
 
 | Branche | Rôle | Deploy | Force-push |
 |---------|------|--------|------------|
-| `main` | Production (Vercel) | Auto-deploy | ❌ INTERDIT |
+| `main` | Production | Workflow après merge d'une PR validée | ❌ INTERDIT |
 | `development` | Intégration / recette | Préview | ❌ INTERDIT |
 | `feature/*` | Fonctionnalités isolées | — | ❌ INTERDIT |
 
@@ -52,4 +55,4 @@ Cela évite les branches créées sur un `main` périmé, source de conflits.
 
 ---
 
-*Dernière mise à jour : 2026-09-18*
+*Dernière mise à jour : 2026-12-20*
