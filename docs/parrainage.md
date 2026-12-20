@@ -12,6 +12,10 @@
   `REFERRAL_POINTS` (100) au parrain et envoie l'email (best-effort).
 - Solde = agrégat complet du `PointsLedger` (jamais tronqué).
 - Badges/classement : `src/lib/referral-badges.ts` + `/api/referral/*`.
+- Classement (`/api/referral/leaderboard`) : **cache 60 s, clé agrégat
+  seulement, tag `referral-leaderboard`** (`unstable_cache`). Seul l'agrégat
+  `Referral` validé par parrain est mis en cache ; les prénoms, le rang du
+  membre (`me`) et `total` sont recalculés à chaque requête.
 
 ## 2. Garanties
 

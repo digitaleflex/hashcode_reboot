@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { unstable_cache } from "next/cache";
 import { getSession } from "@/lib/account-auth";
 import { db } from "@/lib/db";
 import { REFERRAL_POINTS } from "@/lib/referral";
@@ -9,6 +10,36 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const TOP_N = 10;
+
+type ReferralCount = { memberId: string; validated: number };
+
+/**
+ * Agrégat coûteux (parrain → filleuls validés), mis en cache 60 s.
+ *
+ * Seul cet agrégat est mis en cache : il est identique pour tous les membres.
+ * La réponse complète, elle, dépend du membre connecté (rang `me`) et des
+ * prénoms : elle est recalculée à chaque requête.
+ *
+ * `unstable_cache` fonctionne dans une route `force-dynamic` : le cache
+ * incrémental est disponible au moment de la requête (même usage que
+ * `/api/workshops`). En cas de contexte sans cache incrémental, l'appel
+ * échouerait explicitement plutôt que de servir des données périmées.
+ */
+const getReferralCounts = unstable_cache(
+  async (): Promise<ReferralCount[]> => {
+    const grouped = await db.referral.groupBy({
+      by: ["referrerId"],
+      where: { status: "validated" },
+      _count: { referrerId: true },
+    });
+
+    return grouped
+      .map((g) => ({ memberId: g.referrerId, validated: g._count.referrerId }))
+      .sort((a, b) => b.validated - a.validated);
+  },
+  ["referral-leaderboard-counts"],
+  { revalidate: 60, tags: ["referral-leaderboard"] },
+);
 
 /**
  * GET /api/referral/leaderboard — classement des parrains.
@@ -27,15 +58,7 @@ export async function GET(req: NextRequest) {
       ? Math.min(50, Math.max(1, Math.floor(rawLimit)))
       : TOP_N;
 
-    const grouped = await db.referral.groupBy({
-      by: ["referrerId"],
-      where: { status: "validated" },
-      _count: { referrerId: true },
-    });
-
-    const counts = grouped
-      .map((g) => ({ memberId: g.referrerId, validated: g._count.referrerId }))
-      .sort((a, b) => b.validated - a.validated);
+    const counts = await getReferralCounts();
 
     const top = counts.slice(0, limit);
     const topMembers = await db.member.findMany({
