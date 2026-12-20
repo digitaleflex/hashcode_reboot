@@ -26,6 +26,10 @@
   déplacement si le domaine diffère du déclaré.
 - **Mentorat** : un intérêt déclaré « non » mais un mentorat observé est
   expliqué (`mentoring:observed-overrides-declared`).
+- **Compétences** : `competenciesValidated` est une **projection** des mêmes
+  sources (livrable, quiz, mission). Elle alimente le domaine dominant mais
+  n'est jamais ajoutée au seuil de niveau (`factor:competencies-projection`),
+  pour éviter de compter deux fois une seule activité.
 
 Un **RSVP**, un clic d'invitation ou une simple inscription à un atelier ne
 produit donc jamais de montée de niveau ni de compétence « validée ».

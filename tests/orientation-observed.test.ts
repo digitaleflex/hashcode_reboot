@@ -210,9 +210,11 @@ describe("m5 — observation → re-score (effet réel)", () => {
     assert.equal(buildLayeredProfile(profile(), observed).levelUpgradeSuggested, true);
   });
 
-  test("compétences validées : preuve prise en compte", () => {
+  test("compétences validées : projection, jamais un second compteur d'upgrade", () => {
     const observed = toObservedSignals({ ...BASE_INPUT, competenciesValidated: 2 });
-    assert.equal(buildLayeredProfile(profile(), observed).levelUpgradeSuggested, true);
+    const layered = buildLayeredProfile(profile(), observed);
+    assert.equal(layered.levelUpgradeSuggested, false);
+    assert.ok(layered.explanations.includes("factor:competencies-projection=2"));
   });
 
   test("activité vérifiée suffisante + domaine dominant : affinité déplacée", () => {

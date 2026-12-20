@@ -80,7 +80,6 @@ function countSignals(o: ObservedSignals): number {
   if ((o.eventsAttended ?? 0) > 0) n += 1;
   if ((o.quizzesPassed ?? 0) > 0) n += 1;
   if ((o.missionsApproved ?? 0) > 0) n += 1;
-  if ((o.competenciesValidated ?? 0) > 0) n += 1;
   if (o.recosAccepted > 0) n += 1;
   if (o.recosIgnored > 0) n += 1;
   if (o.mentoringRequested) n += 1;
@@ -121,11 +120,15 @@ export function buildLayeredProfile(
 
   // Preuves VALIDÉES uniquement : un RSVP ou un clic ne fait jamais monter
   // de niveau ni ne déplace l'affinité de domaine.
+  //
+  // `competenciesValidated` est une PROJECTION des mêmes sources (une preuve
+  // de compétence est créée par un livrable/quiz/mission déjà compté ici) :
+  // l'inclure reviendrait à compter deux fois la même activité. Elle sert au
+  // domaine dominant, jamais au seuil de niveau.
   const validatedCompletions =
     observed.workshopsCompleted +
     (observed.quizzesPassed ?? 0) +
-    (observed.missionsApproved ?? 0) +
-    (observed.competenciesValidated ?? 0);
+    (observed.missionsApproved ?? 0);
   const verifiedActivity = validatedCompletions + (observed.eventsAttended ?? 0);
 
   const baseLevel: Level = declared.level ?? "beginner";
@@ -154,6 +157,12 @@ export function buildLayeredProfile(
   }
   if (candidate !== undefined) {
     explanations.push(`factor:domain-activity=${candidate}`);
+  }
+  if ((observed.competenciesValidated ?? 0) > 0) {
+    // Projection des sources déjà comptées : informative, pas additive.
+    explanations.push(
+      `factor:competencies-projection=${observed.competenciesValidated}`,
+    );
   }
   if (levelUpgradeSuggested) explanations.push("level:upgrade-suggested");
   if (domainAffinityShift !== null) explanations.push("domain:affinity-shift");
