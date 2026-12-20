@@ -9,6 +9,7 @@ import { canAttempt, scoreAttempt } from "@/lib/workshops/service";
 import { getSessionAccess, type SessionAccessCode } from "@/lib/workshops/service";
 import { sendEmail } from "@/lib/email/transport";
 import { quizEmail } from "@/lib/workshops/emails";
+import { recordCompetencyEvidence } from "@/lib/competency-evidence";
 import {
   AuthError,
   ConflictError,
@@ -164,6 +165,27 @@ export async function POST(req: NextRequest, { params }: Params) {
       select: { email: true, firstName: true },
     }),
   ]);
+
+  // Preuves de compétence (best-effort) : un quiz réussi vaut validation,
+  // un échec est enregistré comme rejet (révisable, jamais une maîtrise).
+  try {
+    const workshopId = quizFull?.session?.week?.workshop?.id;
+    await recordCompetencyEvidence({
+      memberId: session.member.id,
+      sourceType: "QUIZ_ATTEMPT",
+      sourceId: attempt.id,
+      status: score.passed ? "VALIDATED" : "REJECTED",
+      targets: [
+        { activityType: "QUIZ", activityId: quiz.id },
+        { activityType: "SESSION", activityId: quiz.session.id },
+        ...(workshopId ? [{ activityType: "WORKSHOP" as const, activityId: workshopId }] : []),
+      ],
+      evaluator: "system",
+      feedback: `Score ${score.score}/${score.total}`,
+    });
+  } catch (e) {
+    console.error("[competency] quiz evidence failed:", e);
+  }
 
   if (quizFull?.session?.week?.workshop && member?.email) {
     const workshop = quizFull.session.week.workshop;

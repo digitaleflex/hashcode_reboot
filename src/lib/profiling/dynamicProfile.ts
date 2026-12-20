@@ -60,6 +60,7 @@ export function isObservedEmpty(o: ObservedSignals): boolean {
     (o.eventsAttended ?? 0) === 0 &&
     (o.quizzesPassed ?? 0) === 0 &&
     (o.missionsApproved ?? 0) === 0 &&
+    (o.competenciesValidated ?? 0) === 0 &&
     o.mentoringRequested === false &&
     o.recosAccepted === 0 &&
     o.recosIgnored === 0 &&
@@ -79,6 +80,7 @@ function countSignals(o: ObservedSignals): number {
   if ((o.eventsAttended ?? 0) > 0) n += 1;
   if ((o.quizzesPassed ?? 0) > 0) n += 1;
   if ((o.missionsApproved ?? 0) > 0) n += 1;
+  if ((o.competenciesValidated ?? 0) > 0) n += 1;
   if (o.recosAccepted > 0) n += 1;
   if (o.recosIgnored > 0) n += 1;
   if (o.mentoringRequested) n += 1;
@@ -122,7 +124,8 @@ export function buildLayeredProfile(
   const validatedCompletions =
     observed.workshopsCompleted +
     (observed.quizzesPassed ?? 0) +
-    (observed.missionsApproved ?? 0);
+    (observed.missionsApproved ?? 0) +
+    (observed.competenciesValidated ?? 0);
   const verifiedActivity = validatedCompletions + (observed.eventsAttended ?? 0);
 
   const baseLevel: Level = declared.level ?? "beginner";

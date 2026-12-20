@@ -4,7 +4,7 @@
 > Ne pas éditer à la main. La colonne « garde » est un indice textuel :
 > la source de vérité reste le code de chaque route.
 
-## Pages (55)
+## Pages (56)
 
 | Rôle | Route | Fichier |
 |---|---|---|
@@ -46,6 +46,7 @@
 | Membre | `/dashboard/ateliers` | `src/app/[locale]/dashboard/ateliers/page.tsx` |
 | Membre | `/dashboard/ateliers/[slug]` | `src/app/[locale]/dashboard/ateliers/[slug]/page.tsx` |
 | Membre | `/dashboard/ateliers/[slug]/sessions/[sessionId]` | `src/app/[locale]/dashboard/ateliers/[slug]/sessions/[sessionId]/page.tsx` |
+| Membre | `/dashboard/competences` | `src/app/[locale]/dashboard/competences/page.tsx` |
 | Membre | `/dashboard/mentoring` | `src/app/[locale]/dashboard/mentoring/page.tsx` |
 | Membre | `/dashboard/mentoring/setup` | `src/app/[locale]/dashboard/mentoring/setup/page.tsx` |
 | Membre | `/dashboard/missions` | `src/app/[locale]/dashboard/missions/page.tsx` |
@@ -64,12 +65,13 @@
 | Public / auth | `/verify-email` | `src/app/[locale]/verify-email/page.tsx` |
 | Public / auth | `/verify-otp` | `src/app/[locale]/verify-otp/page.tsx` |
 
-## API (118)
+## API (120)
 
 | Domaine | Route | Méthodes | Garde (indice) |
 |---|---|---|---|
 |  | `/api` | GET | public ou mixte (à vérifier) |
 | Compte membre | `/api/account` | DELETE | membre |
+| Compte membre | `/api/account/competencies` | GET | membre |
 | Compte membre | `/api/account/complete-profile` | POST | membre |
 | Compte membre | `/api/account/export` | GET | membre |
 | Compte membre | `/api/account/me` | GET | membre |
@@ -89,6 +91,7 @@
 | Administration | `/api/admin/audit-log` | GET | admin operator |
 | Administration | `/api/admin/blacklist` | GET, POST | admin operator |
 | Administration | `/api/admin/blacklist/[id]` | PATCH, DELETE | admin operator |
+| Administration | `/api/admin/competencies` | GET | admin operator |
 | Administration | `/api/admin/cron-health` | GET | admin (tout rôle) |
 | Administration | `/api/admin/dashboard` | GET | admin (tout rôle) |
 | Administration | `/api/admin/duplicates` | GET | admin operator |

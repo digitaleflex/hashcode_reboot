@@ -125,11 +125,12 @@ model Member {
   missionSubmissions MissionSubmission[]
 
   // Mentorat (#61)
-  mentorshipsAsMentor Mentorship[]        @relation("Mentor")
-  mentorshipsAsMentee Mentorship[]        @relation("Mentee")
+  mentorshipsAsMentor Mentorship[]         @relation("Mentor")
+  mentorshipsAsMentee Mentorship[]         @relation("Mentee")
   mentorshipRequests  MentorshipRequest[]
-  referralsGiven      Referral[]          @relation("ReferralsGiven")
-  referralsReceived   Referral[]          @relation("ReferralsReceived")
+  competencyEvidences CompetencyEvidence[]
+  referralsGiven      Referral[]           @relation("ReferralsGiven")
+  referralsReceived   Referral[]           @relation("ReferralsReceived")
   points              PointsLedger[]
 
   @@index([email])
@@ -1223,4 +1224,70 @@ model PointsLedger {
 
   @@index([memberId])
   @@index([createdAt])
+}
+
+// ── Référentiel de compétences vérifiables (#289) ─────────────────────────
+
+/// Compétence stable du référentiel : domaine + savoir-faire + critère de preuve.
+model Competency {
+  id               String   @id @default(cuid())
+  key              String   @unique
+  domain           String
+  skill            String
+  label            String
+  description      String?
+  level            String   @default("foundation") // foundation | intermediate | advanced
+  evidenceCriteria String?
+  status           String   @default("ACTIVE") // ACTIVE | ARCHIVED
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  mappings  CompetencyActivity[]
+  evidences CompetencyEvidence[]
+
+  @@index([domain, skill])
+  @@index([status])
+}
+
+/// Rattache une activité pédagogique à une compétence visée.
+/// activityType : WORKSHOP | SESSION | QUIZ | MISSION.
+model CompetencyActivity {
+  id               String   @id @default(cuid())
+  competencyId     String
+  activityType     String
+  activityId       String
+  weight           Int      @default(1)
+  criterionVersion String   @default("v1")
+  createdAt        DateTime @default(now())
+
+  competency Competency @relation(fields: [competencyId], references: [id], onDelete: Cascade)
+
+  @@unique([competencyId, activityType, activityId])
+  @@index([activityType, activityId])
+}
+
+/// Preuve vérifiable : résultat d'une activité, évaluateur, date, version du critère.
+/// sourceType : WORKSHOP_SUBMISSION | QUIZ_ATTEMPT | MISSION_SUBMISSION.
+/// status : VALIDATED | REJECTED.
+model CompetencyEvidence {
+  id               String    @id @default(cuid())
+  competencyId     String
+  memberId         String
+  sourceType       String
+  sourceId         String
+  status           String    @default("VALIDATED")
+  weight           Int       @default(1)
+  evaluator        String?
+  feedback         String?
+  criterionVersion String    @default("v1")
+  evaluatedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  competency Competency @relation(fields: [competencyId], references: [id], onDelete: Cascade)
+  member     Member     @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([competencyId, memberId, sourceType, sourceId])
+  @@index([memberId, status])
+  @@index([competencyId, status])
 }

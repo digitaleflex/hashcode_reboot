@@ -27,6 +27,8 @@ export interface ObservedSignalInput {
   quizzesPassed?: number;
   /** Missions approuvées. */
   missionsApproved?: number;
+  /** Compétences validées par le référentiel (#289). */
+  competenciesValidated?: number;
   mentoringRequested: boolean;
   invitationClicks: number;
   invitationAccepted: boolean;
@@ -83,6 +85,7 @@ export function toObservedSignals(input: ObservedSignalInput): ObservedSignals {
     eventsAttended: norm(input.eventsAttended ?? 0),
     quizzesPassed: norm(input.quizzesPassed ?? 0),
     missionsApproved: norm(input.missionsApproved ?? 0),
+    competenciesValidated: norm(input.competenciesValidated ?? 0),
     mentoringRequested: input.mentoringRequested,
     recosAccepted,
     recosIgnored,
@@ -98,7 +101,7 @@ export function toObservedSignals(input: ObservedSignalInput): ObservedSignals {
 export async function loadObservedSignals(
   memberId: string,
 ): Promise<ObservedSignals> {
-  const [member, enrollments, rsvps, submissions, quizzes, missions, mentorships] =
+  const [member, enrollments, rsvps, submissions, quizzes, missions, mentorships, competencyEvidences] =
     await Promise.all([
       db.member.findUnique({
         where: { id: memberId },
@@ -137,6 +140,10 @@ export async function loadObservedSignals(
       db.mentorship.count({
         where: { menteeId: memberId, status: { in: ["ACTIVE", "PAUSED", "ENDED"] } },
       }),
+      db.competencyEvidence.findMany({
+        where: { memberId, status: "VALIDATED" },
+        select: { competency: { select: { domain: true } } },
+      }),
     ]);
 
   if (!member) throw new Error("member-not-found");
@@ -158,6 +165,7 @@ export async function loadObservedSignals(
     eventsAttended: 0,
     quizzesPassed: quizzes.length,
     missionsApproved: missions.length,
+    competenciesValidated: competencyEvidences.length,
     mentoringRequested: mentorships > 0 || member.mentorContactedAt !== null,
     invitationClicks: member.invitationClicks ?? 0,
     invitationAccepted: member.acceptedAt !== null || member.joinedAt !== null,
@@ -166,6 +174,7 @@ export async function loadObservedSignals(
     domainActivity: [
       ...enrollments.filter((e) => e.status === "completed").map((e) => e.workshop.domain),
       ...missions.map((m) => m.mission.domain),
+      ...competencyEvidences.map((e) => e.competency.domain),
     ],
     activityDates: [
       ...enrollments.map((e) => e.enrolledAt),

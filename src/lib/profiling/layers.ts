@@ -27,6 +27,8 @@ export interface ObservedSignals {
   quizzesPassed?: number;
   /** Missions dont la soumission a été approuvée (preuve validée). */
   missionsApproved?: number;
+  /** Compétences validées par le référentiel (#289). */
+  competenciesValidated?: number;
   mentoringRequested: boolean;
   recosAccepted: number;
   recosIgnored: number;

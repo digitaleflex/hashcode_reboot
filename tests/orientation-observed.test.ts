@@ -68,6 +68,7 @@ describe("m5 — toObservedSignals", () => {
       eventsAttended: 0,
       quizzesPassed: 0,
       missionsApproved: 0,
+      competenciesValidated: 0,
       mentoringRequested: false,
       recosAccepted: 0,
       recosIgnored: 0,
@@ -206,6 +207,11 @@ describe("m5 — observation → re-score (effet réel)", () => {
 
   test("2 missions approuvées : preuve validée, upgrade", () => {
     const observed = toObservedSignals({ ...BASE_INPUT, missionsApproved: 2 });
+    assert.equal(buildLayeredProfile(profile(), observed).levelUpgradeSuggested, true);
+  });
+
+  test("compétences validées : preuve prise en compte", () => {
+    const observed = toObservedSignals({ ...BASE_INPUT, competenciesValidated: 2 });
     assert.equal(buildLayeredProfile(profile(), observed).levelUpgradeSuggested, true);
   });
 

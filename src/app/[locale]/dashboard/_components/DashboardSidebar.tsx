@@ -11,6 +11,7 @@ import {
   Calendar,
   BookOpen,
   GraduationCap,
+  Award,
   Flag,
   Menu,
   X,
@@ -28,6 +29,7 @@ const NAV_ITEMS = [
   { label: "missions", href: "/dashboard/missions", icon: Flag },
   { label: "agenda", href: "/dashboard/agenda", icon: Calendar },
   { label: "mentoring", href: "/dashboard/mentoring", icon: GraduationCap },
+  { label: "competencies", href: "/dashboard/competences", icon: Award },
   { label: "profile", href: "/dashboard/profile", icon: User },
   { label: "settings", href: "/dashboard/settings", icon: Settings },
 ] as const;
