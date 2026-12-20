@@ -31,13 +31,11 @@ npm run test:referral   # seuils et progression des badges
 ```
 
 - Badges : 0, seuils 1/5/10/25, entrées négatives/NaN, prochain badge.
-- Concurrence points/stock : garanties portées par les transactions et
-  verrous ci-dessus ; un test d'intégration DB concurrent reste à ajouter
-  avant clôture définitive des issues.
+- Concurrence (base locale uniquement, skip si `DATABASE_URL` non locale) :
+  `tests/concurrency.integration.test.ts` — 5 crédits simultanés → un seul
+  ledger ; 2 échanges simultanés → un seul succès, stock 0, solde ≥ 0.
 
 ## 4. Reste avant de clôturer les issues de parrainage
 
-1. Test d'intégration concurrent (double appel `creditReferralPoints`,
-   2 échanges simultanés) sur une base de test.
-2. Vérification des écrans membre (badges, classement, historique).
-3. Preuve de déploiement, puis clôture de #278–#282 et #290.
+1. Vérification des écrans membre (badges, classement, historique).
+2. Preuve de déploiement, puis clôture de #278–#282 et #290.

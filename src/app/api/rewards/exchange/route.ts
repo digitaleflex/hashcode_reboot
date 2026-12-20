@@ -1,16 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSession } from "@/lib/account-auth";
-import { db } from "@/lib/db";
 import { rateLimit, rateKey } from "@/lib/rate-limit";
 import { DISCORD_COLOR_OK, sendDiscordAlert } from "@/lib/discord";
+import { exchangeReward } from "@/lib/rewards";
 import {
   AuthError,
   RateLimitError,
   ValidationError,
   errorToResponse,
   parseJsonBody,
-  AppError,
 } from "@/lib/errors";
 
 export const runtime = "nodejs";
@@ -47,61 +46,7 @@ export async function POST(req: NextRequest) {
       throw new ValidationError("Données invalides.", parsed.error.flatten());
     }
 
-    const result = await db.$transaction(async (tx) => {
-      // Sérialise les échanges concurrents du MÊME membre : sans ce verrou,
-      // deux transactions pourraient lire le même solde et toutes deux créer
-      // une dépense → solde négatif. Le stock est déjà protégé par updateMany.
-      await tx.$queryRaw`SELECT id FROM "Member" WHERE id = ${memberId} FOR UPDATE`;
-
-      const reward = await tx.reward.findUnique({
-        where: { id: parsed.data.rewardId },
-      });
-      if (!reward || !reward.isActive) {
-        throw new AppError("Récompense indisponible.", { status: 404, code: "NOT_FOUND" });
-      }
-      if (reward.stock === 0) {
-        throw new AppError("Récompense épuisée.", { status: 409, code: "OUT_OF_STOCK" });
-      }
-
-      const agg = await tx.pointsLedger.aggregate({
-        where: { memberId },
-        _sum: { delta: true },
-      });
-      const balance = agg._sum.delta ?? 0;
-      if (balance < reward.costPoints) {
-        throw new AppError("Solde insuffisant.", { status: 409, code: "INSUFFICIENT_BALANCE" });
-      }
-
-      if (reward.stock > 0) {
-        const updated = await tx.reward.updateMany({
-          where: { id: reward.id, stock: { gt: 0 } },
-          data: { stock: { decrement: 1 } },
-        });
-        if (updated.count === 0) {
-          throw new AppError("Récompense épuisée.", { status: 409, code: "OUT_OF_STOCK" });
-        }
-      }
-
-      const entry = await tx.pointsLedger.create({
-        data: {
-          memberId,
-          delta: -reward.costPoints,
-          reason: "reward_exchange",
-          rewardId: reward.id,
-        },
-      });
-
-      const newAgg = await tx.pointsLedger.aggregate({
-        where: { memberId },
-        _sum: { delta: true },
-      });
-
-      return {
-        reward,
-        entryId: entry.id,
-        newBalance: newAgg._sum.delta ?? 0,
-      };
-    });
+    const result = await exchangeReward(memberId, parsed.data.rewardId);
 
     // Notification admin (best-effort, jamais bloquante).
     try {

@@ -151,6 +151,8 @@ jobs:
       - run: npx prisma migrate deploy
       - run: node --test tests/integration.test.cjs
         timeout-minutes: 15
+      - run: npx tsx --test tests/concurrency.integration.test.ts
+        timeout-minutes: 10
 
   e2e-funnel:
     name: E2E funnel acquisition (ephemeral Postgres + Chromium)
