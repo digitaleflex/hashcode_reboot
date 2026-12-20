@@ -13,7 +13,7 @@ admin. Déployable sur **Vercel** ou en **Docker/VPS** avec **PostgreSQL**.
 - **Next.js 16** (App Router) + TypeScript + Tailwind CSS 4 + shadcn/ui
 - **Prisma 6** + **PostgreSQL**
 - **Resend** (emails transactionnels, API HTTP directe, sans SDK)
-- Zustand, TanStack Query/Table, Zod
+- Zustand, TanStack Query, Zod
 - **nextjs-toploader** (barre de progression lime)
 - Package manager : **Bun** (lockfile `bun.lock`)
 
@@ -170,16 +170,15 @@ remplir le numéro (remplissage unique, via `POST /api/account/phone`).
 **Problème résolu :** les tests d'intégration tournent contre la base de
 production (pas de base dev séparée). Pour éviter la pollution :
 
-1. **`src/lib/test-guard.ts`** — guard `blockIfTesting()` sur 14 handlers
+1. **`src/lib/test-guard.ts`** — guard `blockIfTesting()` sur les handlers
    d'écriture (POST/PATCH/DELETE). Retourne 403 quand `TESTING=1`.
-2. **Tests intégration read-only** — aucun POST ne crée de données en base.
-   Seuls les GET/verify/logout sont testés.
+2. **Tests intégration read-only** — les écritures restent supprimées ou
+   nettoyées ; la base éphémère de la CI est utilisée pour les tests
+   d'intégration.
 3. **Usage :** `TESTING=1 node --test tests/integration.test.cjs`
 
-Routes protégées : `events` (POST), `events/[id]` (PATCH, DELETE),
-`events/[id]/rsvp` (POST, DELETE), `members` (POST), `members/[id]` (PATCH, DELETE),
-`members/[id]/invite` (POST), `members/import` (POST), `members/bulk` (POST),
-`analytics` (POST), `account/phone` (POST), `account/profile` (PATCH).
+La liste à jour des routes vit dans `docs/inventaire-pages-api.md` ; les
+garde-fous admin sont détaillés dans `docs/admin-authorization-matrix.md`.
 
 ## Limites connues (V1)
 

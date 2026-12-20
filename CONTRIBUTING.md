@@ -58,14 +58,15 @@ src/
 │   ├── utils/              # Helpers (cn, dates, etc.)
 │   └── auth/               # Config Better Auth
 ├── i18n/                   # Config next-intl (routing, request)
-├── middleware.ts           # Auth + i18n middleware
+├── middleware.ts           # Entrée Edge → proxy-guard.ts (auth + i18n)
 messages/
-├── fr.json                 # Messages FR (source)
-└── en.json                 # Messages EN
+└── fr.json                 # Messages FR (source ; EN non livré)
 scripts/
-├── seed-workshops.ts       # Seed ateliers/sessions/quizzes
+├── inventory-routes.mjs    # Génère docs/inventaire-pages-api.md
+├── seed-competencies.ts    # Seed du référentiel de compétences
 └── check-messages.mjs      # Validation i18n
 docs/
+├── inventaire-pages-api.md # Pages/API générées
 ├── i18n.md                 # Doc internationale
 └── adr/                    # Architecture Decision Records
 ```
@@ -108,7 +109,7 @@ docs/
 
 ### Base de données
 - Migrations Prisma : `npx prisma migrate dev --name <desc>`
-- Seed : `npx tsx scripts/seed-workshops.ts`
+- Seed : scripts dédiés (ex. `npm run seed:competencies`)
 - Pas de raw SQL sauf migration complexe
 
 ## Workflow Git
@@ -148,7 +149,7 @@ docs(i18n): add contributor guide for translations
 - Titre = commit conventionnel (squash merge)
 - Description : quoi, pourquoi, comment tester
 - Checks obligatoires : typecheck, lint, test, build, e2e
-- Review : 1 approbation minimum
+- Review : 0 approbation formelle par défaut (équipe restreinte), mais PR obligatoire et conversations résolues
 
 ### État du lint (2026-10-18)
 
@@ -217,17 +218,16 @@ npm run test:e2e:ui       # UI mode
 
 1. Trouver le namespace (ex: `dashboard.ateliers.session`)
 2. Ajouter clé dans `messages/fr.json`
-3. Traduire dans `messages/en.json`
+3. Traduire dans le fichier de messages de la locale cible (EN non livré aujourd'hui)
 4. Utiliser `t('dashboard.ateliers.session.maCle')`
 5. `node scripts/check-messages.mjs` → doit passer
 6. `npm run typecheck` → doit passer
 
 ## Ajouter un atelier (workshop)
 
-1. `scripts/seed-workshops.ts` : ajouter objet dans `workshops[]`
-2. Structure : `weeks[]` → `sessions[]` → `activities[]` + `deliverable` + `quiz`
-3. `npm run db:seed` (ou `npx tsx scripts/seed-workshops.ts`)
-4. Vérifier : `/dashboard/ateliers/<slug>` affiche le parcours
+1. Créer les données via Prisma ou l'UI admin (`/admin/ateliers`).
+2. Structure : `weeks[]` → `sessions[]` → `activities[]` + `deliverable` + `quiz`.
+3. Vérifier : `/dashboard/ateliers/<slug>` affiche le parcours.
 
 ## Variables d'environnement requises
 
@@ -239,7 +239,10 @@ npm run test:e2e:ui       # UI mode
 | `RESEND_API_KEY` | Emails transactionnels | ✅ |
 | `BREVO_API_KEY` | Emails marketing/deliverability | ✅ |
 | `NEXT_PUBLIC_APP_URL` | URL publique pour liens emails | ✅ |
-| `Member.adminRole` (en base) | Rôle admin (`operator` / `viewer`). Fail-closed : `null` = pas admin. Posé via `scripts/ensure-admin.ts` | ✅ |
+
+> Le rôle admin n'est pas une variable d'environnement : il vit dans
+> `Member.adminRole` (`operator`/`viewer`/`null`), posé via
+> `scripts/ensure-admin.ts` ou l'UI admin.
 
 ## Scripts utiles
 
@@ -249,10 +252,11 @@ npm run build             # Production build
 npm run start             # Production server
 npm run typecheck         # tsc --noEmit
 npm run lint              # ESLint
-npm run format            # Prettier
-npm run db:studio         # Prisma Studio
-npm run db:seed           # Seed workshops
-npm run check:i18n        # node scripts/check-messages.mjs
+npm run test:unit         # Tests unitaires
+npm run test:e2e          # Playwright
+npm run inventory:routes  # Régénère l'inventaire pages/API
+npm run db:generate       # Prisma generate
+npm run db:migrate        # Prisma migrate dev
 ```
 
 ## Dépannage courant
