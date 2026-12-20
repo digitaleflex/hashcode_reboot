@@ -154,7 +154,10 @@ export async function GET(req: NextRequest) {
             mentor: { select: { firstName: true, lastName: true } },
             mentee: { select: { firstName: true, lastName: true } },
             sessions: {
-              select: { id: true, scheduledAt: true, completedAt: true, notes: true, rating: true },
+              select: {
+                id: true, scheduledAt: true, completedAt: true,
+                summary: true, actions: true, notes: true, rating: true,
+              },
               orderBy: { scheduledAt: "desc" },
             },
           },

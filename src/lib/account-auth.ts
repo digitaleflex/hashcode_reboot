@@ -15,6 +15,29 @@ import { isEmailBlacklisted } from "@/lib/blacklist";
 export const SESSION_COOKIE_NAME = "better-auth.session_token";
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 jours
 
+/** Throttle du touch de dernière activité (1 écriture max / heure / membre). */
+const ACTIVITY_TOUCH_MS = 60 * 60 * 1000;
+
+async function touchMemberActivity(member: {
+  id: string;
+  lastActivityAt: Date | null;
+}): Promise<void> {
+  if (
+    member.lastActivityAt &&
+    Date.now() - member.lastActivityAt.getTime() < ACTIVITY_TOUCH_MS
+  ) {
+    return;
+  }
+  try {
+    await db.member.update({
+      where: { id: member.id },
+      data: { lastActivityAt: new Date() },
+    });
+  } catch {
+    /* best-effort : ne bloque jamais la session */
+  }
+}
+
 /**
  * Lit la session Better Auth courante (via les headers de la requête, ou
  * de `next/headers` si pas d'objet NextRequest). Renvoie un objet compatible
@@ -38,6 +61,8 @@ export async function getSession(req?: NextRequest) {
     } catch {
       return null;
     }
+
+    await touchMemberActivity(member);
 
     // Session metadata (id, expiry, ip/UA) for the historical shape.
     const authSession = await auth.api
@@ -87,6 +112,8 @@ export async function getSession(req?: NextRequest) {
   } catch {
     return null;
   }
+
+  await touchMemberActivity(member);
 
   return {
     id: authSession?.session?.id ?? member.id,

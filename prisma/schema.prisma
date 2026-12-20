@@ -24,6 +24,10 @@ model Member {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// Dernière activité authentifiée (touchée au plus 1×/h par getSession).
+  /// Sert de base à la rétention 3 ans, plutôt que `updatedAt` (modifs admin).
+  lastActivityAt DateTime?
+
   // --- Identité ---
   firstName String
   lastName  String?
@@ -142,6 +146,7 @@ model Member {
   @@index([source])
   @@index([createdAt])
   @@index([deletedAt])
+  @@index([deletedAt, lastActivityAt])
   // Cron event-reminders : filtre (profileStatus, deletedAt) en une passe.
   @@index([profileStatus, deletedAt]) // --- Parrainage ---
 }

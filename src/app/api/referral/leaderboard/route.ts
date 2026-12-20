@@ -48,7 +48,8 @@ export async function GET(req: NextRequest) {
     if (!session) throw new AuthError("Non authentifié.", "UNAUTHENTICATED");
     const memberId = session.member.id;
 
-    const rawLimit = Number(req.nextUrl.searchParams.get("limit"));
+    const limitParam = req.nextUrl.searchParams.get("limit");
+    const rawLimit = limitParam === null ? Number.NaN : Number(limitParam);
     const limit = Number.isFinite(rawLimit)
       ? Math.min(50, Math.max(1, Math.floor(rawLimit)))
       : TOP_N;

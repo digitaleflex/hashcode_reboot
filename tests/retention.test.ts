@@ -40,6 +40,14 @@ interface FakeMember {
   email: string;
   deletedAt: Date | null;
   updatedAt: Date;
+  lastActivityAt: Date | null;
+}
+
+/** Éligibilité = même règle que retention.ts (activité réelle, repli updatedAt). */
+function isInactive(m: FakeMember, args: any): boolean {
+  if (m.deletedAt !== null) return false;
+  const cutoff: Date = args.where.OR[0].lastActivityAt.lt;
+  return m.lastActivityAt ? m.lastActivityAt < cutoff : m.updatedAt < cutoff;
 }
 
 interface FakeUser {
@@ -66,16 +74,12 @@ function fakeFullDb(
     member: {
       count: async (args: any) => {
         calls.push(`member.count:${JSON.stringify(args)}`);
-        const cutoff: Date = args.where.updatedAt.lt;
-        return members.filter(
-          (m) => m.deletedAt === null && m.updatedAt < cutoff,
-        ).length;
+        return members.filter((m) => isInactive(m, args)).length;
       },
       findMany: async (args: any) => {
         calls.push(`member.findMany:${JSON.stringify(args)}`);
-        const cutoff: Date = args.where.updatedAt.lt;
         return members
-          .filter((m) => m.deletedAt === null && m.updatedAt < cutoff)
+          .filter((m) => isInactive(m, args))
           .map((m) => ({ id: m.id, email: m.email }));
       },
       updateMany: async (args: any) => {
@@ -189,7 +193,7 @@ describe("purgeExpired : périmètre strict", () => {
   test("dry-run par défaut : compte mais ne modifie aucun membre", async () => {
     const calls: string[] = [];
     const members: FakeMember[] = [
-      { id: "m1", email: "old@example.com", deletedAt: null, updatedAt: daysAgo(1200) },
+      { id: "m1", email: "old@example.com", deletedAt: null, updatedAt: daysAgo(1200), lastActivityAt: null },
     ];
     const users: FakeUser[] = [
       { id: "u1", email: "old@example.com", twoFactorEnabled: true },
@@ -216,11 +220,11 @@ describe("purgeExpired : périmètre strict", () => {
     const calls: string[] = [];
     const members: FakeMember[] = [
       // Éligible : inactif > 3 ans, actif.
-      { id: "m1", email: "old@example.com", deletedAt: null, updatedAt: daysAgo(1200) },
+      { id: "m1", email: "old@example.com", deletedAt: null, updatedAt: daysAgo(1200), lastActivityAt: null },
       // Récent : protégé.
-      { id: "m2", email: "recent@example.com", deletedAt: null, updatedAt: daysAgo(10) },
+      { id: "m2", email: "recent@example.com", deletedAt: null, updatedAt: daysAgo(10), lastActivityAt: null },
       // Déjà soft-deleted : exclu même si très ancien.
-      { id: "m3", email: "gone@example.com", deletedAt: daysAgo(5), updatedAt: daysAgo(2000) },
+      { id: "m3", email: "gone@example.com", deletedAt: daysAgo(5), updatedAt: daysAgo(2000), lastActivityAt: null },
     ];
     const users: FakeUser[] = [
       { id: "u1", email: "old@example.com", twoFactorEnabled: true },
@@ -251,5 +255,23 @@ describe("purgeExpired : périmètre strict", () => {
     // Jamais de suppression physique : updateMany, pas deleteMany sur member.
     assert.ok(!calls.some((c) => c.startsWith("member.deleteMany:")));
     assert.ok(calls.some((c) => c.startsWith("member.updateMany:")));
+  });
+
+  test("l'activité réelle prime sur updatedAt", async () => {
+    const calls: string[] = [];
+    const members: FakeMember[] = [
+      // Ligne Member ancienne mais activité récente → protégé.
+      { id: "m4", email: "actif@example.com", deletedAt: null, updatedAt: daysAgo(2000), lastActivityAt: daysAgo(10) },
+      // Ligne Member récente (modif admin) mais activité ancienne → éligible.
+      { id: "m5", email: "inactif@example.com", deletedAt: null, updatedAt: daysAgo(10), lastActivityAt: daysAgo(2000) },
+    ];
+    const db = fakeFullDb(calls, members, []);
+
+    const counts = await purgeExpired(db, NOW, { purgeMembers: true });
+
+    assert.equal(counts.membersEligible, 1);
+    assert.equal(counts.membersPurged, 1);
+    assert.equal(members[0].deletedAt, null, "activité récente protège");
+    assert.ok(members[1].deletedAt instanceof Date, "inactivité réelle purge");
   });
 });

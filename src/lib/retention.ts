@@ -13,8 +13,9 @@
  *   - logs d'emails unitaires → 13 mois ;
  *   - métriques fournisseur brutes → 13 mois (les agrégats dashboard restent).
  *
- * Rétention des Member (#291) : 3 ans d'inactivité (updatedAt) → éligibles à
- * un soft-delete (deletedAt) + révocation sessions/2FA. Par défaut le cron ne
+ * Rétention des Member (#291) : 3 ans d'inactivité (`lastActivityAt`, sinon
+ * `updatedAt` pour les comptes jamais reconnectés) → éligibles à un
+ * soft-delete (deletedAt) + révocation sessions/2FA. Par défaut le cron ne
  * fait que COMPTER les éligibles (dry-run) ; la purge réelle n'est activée que
  * par MEMBER_RETENTION_PURGE=1 et reste auditée. Aucune suppression physique.
  *
@@ -113,7 +114,7 @@ export interface PurgeOptions {
 async function purgeInactiveMembers(
   db: PurgeDb,
   now: Date,
-  where: { deletedAt: null; updatedAt: { lt: Date } },
+  where: Record<string, unknown>,
 ): Promise<number> {
   const run = async (tx: PurgeDb): Promise<number> => {
     if (!tx.member) return 0;
@@ -198,9 +199,14 @@ export async function purgeExpired(
       }),
     ]);
 
+  // Activité réelle d'abord ; `updatedAt` seulement en repli pour les comptes
+  // qui n'ont jamais eu de session depuis l'ajout de `lastActivityAt`.
   const memberWhere = {
     deletedAt: null as null,
-    updatedAt: { lt: cut.membersInactiveBefore },
+    OR: [
+      { lastActivityAt: { lt: cut.membersInactiveBefore } },
+      { lastActivityAt: null, updatedAt: { lt: cut.membersInactiveBefore } },
+    ],
   };
   const membersEligible = db.member
     ? await db.member.count({ where: memberWhere })

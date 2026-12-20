@@ -29,7 +29,7 @@ const assignSchema = z.object({
   action: z.literal("assign"),
   mentorId: z.string().min(1),
   menteeId: z.string().min(1),
-  frequency: z.enum(["weekly", "biweekly", "monthly"]).default("monthly"),
+  frequency: z.enum(["weekly", "biweekly", "monthly", "on_demand"]).default("monthly"),
 });
 
 const contactedSchema = z.object({
@@ -245,6 +245,7 @@ export async function GET(req: NextRequest) {
         select: {
           id: true,
           primaryDomain: true,
+          mentoringDomain: true,
           domainSpecialty: true,
           mentoringFrequency: true,
           country: true,
@@ -292,7 +293,9 @@ export async function GET(req: NextRequest) {
 
       const suggestions = suggestMentors(
         {
-          primaryDomain: mentee.primaryDomain,
+          // Le membre a pu demander un domaine différent de son profil :
+          // la demande explicite prime pour le matching.
+          primaryDomain: mentee.mentoringDomain ?? mentee.primaryDomain,
           domainSpecialty: mentee.domainSpecialty,
           mentoringFrequency: mentee.mentoringFrequency,
           country: mentee.country,

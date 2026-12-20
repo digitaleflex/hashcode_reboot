@@ -206,13 +206,18 @@ export default function AdminMentoringPage() {
     }
   }
 
-  async function assign(mentorId: string, menteeId: string) {
+  async function assign(mentorId: string, menteeId: string, frequency?: string | null) {
     setActing(`assign-${mentorId}`);
     try {
       const { error: err } = await fetchJson("/api/admin/mentoring", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "assign", mentorId, menteeId }),
+        body: JSON.stringify({
+          action: "assign",
+          mentorId,
+          menteeId,
+          ...(frequency ? { frequency } : {}),
+        }),
       });
       if (!err) {
         setExpandedLead(null);
@@ -553,7 +558,7 @@ export default function AdminMentoringPage() {
                             </span>
                           </div>
                           <button
-                            onClick={() => void assign(s.mentorId, r.member.id)}
+                            onClick={() => void assign(s.mentorId, r.member.id, r.frequency)}
                             disabled={acting === `assign-${s.mentorId}`}
                             className="inline-flex items-center gap-1 rounded-md bg-lime px-3 min-h-[40px] text-xs font-medium text-background hover:bg-lime/90 disabled:opacity-40"
                           >

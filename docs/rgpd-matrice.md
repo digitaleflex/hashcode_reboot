@@ -25,7 +25,7 @@ n'exporte jamais le secret 2FA ni le token de session.
 | Événements analytics bruts | 395 j (13 mois) | `cron/purge` |
 | Logs emails unitaires | 395 j | `cron/purge` |
 | Métriques fournisseur | 395 j | `cron/purge` |
-| `Member` inactif (3 ans sans activité, `updatedAt`) | 1095 j | `cron/purge` : **comptage seul par défaut** ; soft-delete (`deletedAt`) + révocation sessions/2FA uniquement si `MEMBER_RETENTION_PURGE=1` (hors test) |
+| `Member` inactif (3 ans sans activité, `lastActivityAt` ; repli `updatedAt`) | 1095 j | `cron/purge` : **comptage seul par défaut** ; soft-delete (`deletedAt`) + révocation sessions/2FA uniquement si `MEMBER_RETENTION_PURGE=1` (hors test) |
 | `Member` déjà soft-deleted | conservé | jamais supprimé physiquement (droits, preuves) |
 | `AuditLog`, `Consent`, `Qualification` | non purgés | preuve légale / historique |
 | Sauvegardes PostgreSQL | 14 j locaux (`BACKUP_RETENTION_DAYS`) + copie off-site B2 | `scripts/backup.sh` |

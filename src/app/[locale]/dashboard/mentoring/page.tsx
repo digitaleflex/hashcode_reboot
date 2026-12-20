@@ -26,6 +26,8 @@ interface Session {
   id: string;
   scheduledAt: string;
   completedAt: string | null;
+  summary: string | null;
+  actions: string | null;
   notes: string | null;
   rating: number | null;
 }
@@ -301,6 +303,16 @@ export default function DashboardMentoring() {
                           </span>
                         )}
                       </span>
+                      {s.summary && (
+                        <p className="w-full text-xs text-muted-foreground">
+                          Compte rendu : {s.summary}
+                        </p>
+                      )}
+                      {s.actions && (
+                        <p className="w-full text-xs text-muted-foreground">
+                          Actions : {s.actions}
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -464,9 +476,13 @@ export default function DashboardMentoring() {
                           {fmtDate(s.scheduledAt)}
                         </span>
                         {s.completedAt ? (
-                          <span className="text-xs text-muted-foreground">
-                            Terminée{s.rating ? ` · ${s.rating}/5` : ""}
-                          </span>
+                          <div className="w-full text-xs text-muted-foreground">
+                            <span>Terminée{s.rating ? ` · ${s.rating}/5` : ""}</span>
+                            {s.summary && <p className="mt-1">Compte rendu : {s.summary}</p>}
+                            {s.actions && <p className="mt-0.5">Actions : {s.actions}</p>}
+                          </div>
+                        ) : new Date(s.scheduledAt) > new Date() ? (
+                          <span className="text-xs text-muted-foreground">À venir</span>
                         ) : (
                           <details className="w-full">
                             <summary className="cursor-pointer text-xs text-muted-foreground hover:text-lime">

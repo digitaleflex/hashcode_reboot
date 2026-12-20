@@ -178,9 +178,12 @@ export async function PATCH(req: NextRequest) {
     if (parsed.data.action === "complete") {
       const target = await db.mentorshipSession.findFirst({
         where: { id: parsed.data.sessionId, mentorship: { mentorId: session.memberId } },
-        select: { id: true, mentorshipId: true, completedAt: true },
+        select: { id: true, mentorshipId: true, completedAt: true, scheduledAt: true },
       });
       if (!target) throw new NotFoundError("Séance introuvable.");
+      if (!target.completedAt && target.scheduledAt.getTime() > Date.now()) {
+        throw new ValidationError("Impossible de clôturer une séance à venir.");
+      }
 
       const updated = await db.mentorshipSession.update({
         where: { id: target.id },

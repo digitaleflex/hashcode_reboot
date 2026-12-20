@@ -10,7 +10,11 @@
 import { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { hasAdminPermission, normalizeAdminRole } from "@/lib/admin-roles";
+import {
+  hasAdminPermission,
+  normalizeAdminRole,
+  requiresTwoFactorSetup,
+} from "@/lib/admin-roles";
 import { isEmailBlacklisted } from "@/lib/blacklist";
 import type { AdminRole } from "@/lib/admin-roles";
 
@@ -119,5 +123,18 @@ export async function requireAdminRole(
   allowedRole: "viewer" | "operator" = "operator",
 ): Promise<boolean> {
   const ctx = await resolveAdminFromRequest(req);
-  return hasAdminPermission(ctx?.role, allowedRole);
+  if (!hasAdminPermission(ctx?.role, allowedRole)) return false;
+  // Le forçage 2FA s'applique aussi aux appels API directs (pas seulement
+  // aux pages) : sans cela, un operator non enrôlé contournerait le layout.
+  if (
+    ctx &&
+    requiresTwoFactorSetup({
+      role: ctx.role,
+      twoFactorEnabled: ctx.twoFactorEnabled,
+      enforce: process.env.ADMIN_REQUIRE_2FA === "1",
+    })
+  ) {
+    return false;
+  }
+  return true;
 }
