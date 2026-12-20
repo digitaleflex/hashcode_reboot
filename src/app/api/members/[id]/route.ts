@@ -278,7 +278,30 @@ export async function PATCH(
       data.approvedAt = new Date();
     }
 
-    const updated = await db.member.update({ where: { id }, data });
+    // Un changement de rôle admin est écrit AVEC son audit dans la même
+    // transaction : jamais un rôle modifié sans trace (cf. admins/invite).
+    let updated;
+    if (adminRoleChange) {
+      const actorEmail = await getAdminIdentity(req);
+      updated = await db.$transaction(async (tx) => {
+        const member = await tx.member.update({ where: { id }, data });
+        await tx.auditLog.create({
+          data: {
+            actor: actorEmail,
+            action: "member.admin-role",
+            entityType: "member",
+            entityId: id,
+            metadata: JSON.stringify({
+              from: adminRoleChange.from,
+              to: adminRoleChange.to,
+            }),
+          },
+        });
+        return member;
+      });
+    } else {
+      updated = await db.member.update({ where: { id }, data });
+    }
 
     // Notification email si le statut a changé vers un statut "terminal"
     // (APPROVED / WAITLIST / REJECTED). On n'envoie pas pour PENDING car
@@ -320,16 +343,6 @@ export async function PATCH(
         "member",
         id,
         { from: statusTransition.from, to: statusTransition.to },
-        { type: "admin", role },
-      );
-    }
-    if (adminRoleChange) {
-      const role = (await getAdminRole(req)) ?? "operator";
-      void audit(
-        "member.admin-role",
-        "member",
-        id,
-        { from: adminRoleChange.from, to: adminRoleChange.to },
         { type: "admin", role },
       );
     }

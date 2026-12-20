@@ -28,6 +28,7 @@ n'est pas exactement `operator` ou `viewer` (fail-closed).
 | `admins` | GET | operator | — |
 | `admins` | POST | operator (délégué à `invite`) | oui |
 | `admins` | PATCH, DELETE | operator | oui |
+| `admins/reset-2fa` | POST | operator | oui |
 | `announce-dashboard` | POST | operator | oui |
 | `audit-log` | GET | operator | — |
 | `blacklist` | GET, POST | operator | oui (POST) |
@@ -46,10 +47,9 @@ n'est pas exactement `operator` ou `viewer` (fail-closed).
 | `email-templates/preview` | POST | viewer | oui |
 | `import-invite` | POST | operator | oui |
 | `invitations` | GET | any | — |
-| `invite` | POST, DELETE | operator | oui |
-| `invite/verify` | GET | public (jeton) | — |
+| `invite` | POST | operator | oui |
 | `leads/quality` | GET | operator | — |
-| `logout` | POST | aucune session requise | oui |
+| `logout` | POST | aucune session requise (déconnexion) | oui |
 | `member-emails` | GET | any | — |
 | `mentoring` | GET, POST | operator | oui (POST) |
 | `mission-submissions` | GET | operator | — |
@@ -108,8 +108,8 @@ dans chaque route API.
 ## 4. Points de contrôle #286
 
 - [x] Inventaire des routes `/api/admin/**` et pages `/admin/**`.
-- [x] Garde admin nominative ou rôle vérifié sur chaque route (liste blanche
-      documentée : jeton public, logout, ré-export).
+- [x] Garde admin ou rôle vérifié sur chaque route (liste blanche
+      documentée : logout, ré-export).
 - [x] Ancien cookie nominatif sans accès privilégié.
 - [x] CSRF sur les mutations ; rate-limit Better Auth sur sign-in/OTP et
       rate-limit dédié (20 / 10 min / IP) sur les écritures de rôle.
