@@ -35,6 +35,7 @@ jobs:
       - run: npm run test:retention
       - run: npm run test:missions-engine
       - run: npm run test:admin-dates
+      - run: npm run test:referral
       - run: npm run test:segments
       - run: npm run test:lead-quality
       - run: npm run test:roadmap-status

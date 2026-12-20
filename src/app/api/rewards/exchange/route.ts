@@ -23,9 +23,8 @@ const bodySchema = z.object({
 
 /**
  * POST /api/rewards/exchange — échange des points contre une récompense.
- * Transaction atomique : vérification solde + stock + décrément + écriture
- * ledger en une seule transaction (pas de double dépense en cas de
- * double-clic).
+ * Transaction atomique (src/lib/rewards.ts) : verrou membre, vérification
+ * solde + stock, décrément et écriture ledger en une seule transaction.
  */
 export async function POST(req: NextRequest) {
   try {

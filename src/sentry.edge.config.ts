@@ -11,9 +11,6 @@ Sentry.init({
 
   tracesSampleRate: process.env.NODE_ENV === "development" ? 1.0 : 0.1,
 
-  // Enable Sentry Logs
-  enableLogs: true,
-
   // Filter out noise
   ignoreErrors: [
     // Prisma connection errors (handled by our retry logic)

@@ -7,6 +7,7 @@
 
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
+import { canExchangeReward } from "@/lib/referral-rules";
 
 export interface ExchangeResult {
   reward: { id: string; key: string; name: string; costPoints: number };
@@ -24,20 +25,33 @@ export async function exchangeReward(
     await tx.$queryRaw`SELECT id FROM "Member" WHERE id = ${memberId} FOR UPDATE`;
 
     const reward = await tx.reward.findUnique({ where: { id: rewardId } });
-    if (!reward || !reward.isActive) {
-      throw new AppError("Récompense indisponible.", { status: 404, code: "NOT_FOUND" });
-    }
-    if (reward.stock === 0) {
-      throw new AppError("Récompense épuisée.", { status: 409, code: "OUT_OF_STOCK" });
-    }
 
     const agg = await tx.pointsLedger.aggregate({
       where: { memberId },
       _sum: { delta: true },
     });
     const balance = agg._sum.delta ?? 0;
-    if (balance < reward.costPoints) {
-      throw new AppError("Solde insuffisant.", { status: 409, code: "INSUFFICIENT_BALANCE" });
+
+    const decision = reward
+      ? canExchangeReward({
+          isActive: reward.isActive,
+          stock: reward.stock,
+          costPoints: reward.costPoints,
+          balance,
+        })
+      : ({ ok: false, reason: "REWARD_INACTIVE" } as const);
+
+    if (!decision.ok) {
+      if (decision.reason === "OUT_OF_STOCK") {
+        throw new AppError("Récompense épuisée.", { status: 409, code: "OUT_OF_STOCK" });
+      }
+      if (decision.reason === "INSUFFICIENT_BALANCE") {
+        throw new AppError("Solde insuffisant.", { status: 409, code: "INSUFFICIENT_BALANCE" });
+      }
+      throw new AppError("Récompense indisponible.", { status: 404, code: "NOT_FOUND" });
+    }
+    if (!reward) {
+      throw new AppError("Récompense indisponible.", { status: 404, code: "NOT_FOUND" });
     }
 
     if (reward.stock > 0) {

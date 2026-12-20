@@ -30,6 +30,8 @@ export function computeReferralBadges(validatedCount: number): ReferralBadge[] {
 
 /** Prochain badge à débloquer (ou null si tous débloqués). */
 export function nextReferralBadge(validatedCount: number): ReferralBadgeDefinition | null {
-  const n = Math.max(0, Math.floor(validatedCount));
+  // Même normalisation que computeReferralBadges : NaN/Infini → 0, jamais
+  // un « null » trompeur qui ferait croire que tous les badges sont acquis.
+  const n = Number.isFinite(validatedCount) ? Math.max(0, Math.floor(validatedCount)) : 0;
   return REFERRAL_BADGES.find((b) => n < b.threshold) ?? null;
 }

@@ -4,6 +4,7 @@ import {
   sendReferralBadgeEmail,
   sendReferralRewardEmail,
 } from "@/lib/email/builders";
+import { canCreditReferral } from "@/lib/referral-rules";
 
 /** Points crédités au parrain quand un filleul est validé. */
 export const REFERRAL_POINTS = 100;
@@ -11,23 +12,39 @@ export const REFERRAL_POINTS = 100;
 /**
  * Crédite les points au parrain quand le filleul est validé (APPROVED),
  * puis notifie le parrain par email (best-effort).
+ *
+ * Idempotent : le passage `pending → validated` est un UPDATE conditionnel
+ * (updateMany) dans la même transaction que l'écriture du ledger. Deux
+ * appels concurrents (invite + bulk approve, double requête…) ne peuvent
+ * donc pas créer deux lignes de points : le second trouvé `count === 0`.
+ *
+ * @returns true si des points viennent d'être crédités par cet appel.
  */
-export async function creditReferralPoints(refereeId: string): Promise<void> {
+export async function creditReferralPoints(refereeId: string): Promise<boolean> {
   try {
     const referral = await db.referral.findUnique({
       where: { refereeId },
       include: {
         referrer: { select: { id: true, email: true, firstName: true } },
+        referee: { select: { profileStatus: true } },
       },
     });
-    if (!referral || referral.status === "validated") return;
+    if (!referral) return false;
 
-    // Attribution idempotente : `updateMany` conditionnel prend un verrou de
-    // ligne et ne crédite qu'une fois, même en cas d'appels concurrents
-    // (contrairement à un update simple après lecture).
+    const decision = canCreditReferral({
+      referrerId: referral.referrerId,
+      refereeId,
+      referralStatus: referral.status,
+      refereeProfileStatus: referral.referee.profileStatus,
+    });
+    if (!decision.ok) return false;
+
     const credited = await db.$transaction(async (tx) => {
+      // Claim atomique : un seul appelant peut faire passer le lien de
+      // `pending` à `validated`. Le second voit count === 0 (la ligne est
+      // verrouillée jusqu'au commit) et n'écrit aucun point.
       const claimed = await tx.referral.updateMany({
-        where: { id: referral.id, status: { not: "validated" } },
+        where: { id: referral.id, status: "pending" },
         data: { status: "validated", validatedAt: new Date() },
       });
       if (claimed.count === 0) return false;
@@ -42,7 +59,7 @@ export async function creditReferralPoints(refereeId: string): Promise<void> {
       });
       return true;
     });
-    if (!credited) return;
+    if (!credited) return false;
 
     // Notification email (jamais bloquante pour le flux appelant).
     try {
@@ -81,7 +98,10 @@ export async function creditReferralPoints(refereeId: string): Promise<void> {
     } catch {
       /* email best-effort */
     }
+
+    return true;
   } catch {
-    /* best-effort */
+    /* best-effort : le flux appelant ne doit jamais casser */
+    return false;
   }
 }

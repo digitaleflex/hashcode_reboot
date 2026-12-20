@@ -1792,7 +1792,9 @@
           "whatsapp": "WhatsApp",
           "logout": "Déconnexion",
           "mentoring": "Mentorat",
-          "competencies": "Compétences"
+          "competencies": "Compétences",
+          "referral": "Parrainage",
+          "rewards": "Récompenses"
         },
         "sidebar": {
           "openAria": "Ouvrir le menu",

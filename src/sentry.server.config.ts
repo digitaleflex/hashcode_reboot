@@ -14,9 +14,6 @@ Sentry.init({
   // Do NOT attach local variable values to stack frames (prevents PII/OTP leakage)
   includeLocalVariables: false,
 
-  // Enable Sentry Logs
-  enableLogs: true,
-
   // Filter out noise
   ignoreErrors: [
     // Prisma connection errors (handled by our retry logic)
