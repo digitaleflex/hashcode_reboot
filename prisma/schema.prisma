@@ -1287,7 +1287,9 @@ model CompetencyEvidence {
   competency Competency @relation(fields: [competencyId], references: [id], onDelete: Cascade)
   member     Member     @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
-  @@unique([competencyId, memberId, sourceType, sourceId])
+  // Append-only : pas d'unicité, l'historique des décisions est conservé.
+  // La maîtrise déduplique par source (cf. lib/competencies.ts).
+  @@index([competencyId, memberId, sourceType, sourceId])
   @@index([memberId, status])
   @@index([competencyId, status])
 }

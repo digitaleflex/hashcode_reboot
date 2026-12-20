@@ -34,7 +34,9 @@ Chaque mapping porte un `weight` (1-3) et une `criterionVersion`.
 | Mission approuvée / rejetée | `MISSION_SUBMISSION` | `VALIDATED` / `REJECTED` |
 
 Chaque preuve conserve l'évaluateur, le feedback, la date d'évaluation et la
-version du critère. Une re-review met à jour la même preuve (révisable).
+version du critère. Les preuves sont **append-only** : une re-review ajoute une
+nouvelle ligne, l'historique des décisions reste consultable. La maîtrise
+déduplique par source et une validation historique reste acquise.
 
 ## 4. Règles de maîtrise
 

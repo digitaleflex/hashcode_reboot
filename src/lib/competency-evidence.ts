@@ -58,25 +58,30 @@ export async function recordCompetencyEvidence(
 
   const now = new Date();
   await Promise.all(
-    mappings.map((m) =>
-      db.competencyEvidence.upsert({
+    mappings.map(async (m) => {
+      // Append-only : une nouvelle décision crée une ligne, sauf si la
+      // dernière est identique (idempotence sans perdre l'historique).
+      const latest = await db.competencyEvidence.findFirst({
         where: {
-          competencyId_memberId_sourceType_sourceId: {
-            competencyId: m.competencyId,
-            memberId: input.memberId,
-            sourceType: input.sourceType,
-            sourceId: input.sourceId,
-          },
+          competencyId: m.competencyId,
+          memberId: input.memberId,
+          sourceType: input.sourceType,
+          sourceId: input.sourceId,
         },
-        update: {
-          status: input.status,
-          weight: m.weight,
-          evaluator: input.evaluator ?? null,
-          feedback: input.feedback ?? null,
-          criterionVersion: m.criterionVersion,
-          evaluatedAt: now,
-        },
-        create: {
+        orderBy: { createdAt: "desc" },
+        select: { status: true, criterionVersion: true, feedback: true },
+      });
+      if (
+        latest &&
+        latest.status === input.status &&
+        latest.criterionVersion === m.criterionVersion &&
+        (latest.feedback ?? null) === (input.feedback ?? null)
+      ) {
+        return;
+      }
+
+      await db.competencyEvidence.create({
+        data: {
           competencyId: m.competencyId,
           memberId: input.memberId,
           sourceType: input.sourceType,
@@ -88,8 +93,8 @@ export async function recordCompetencyEvidence(
           criterionVersion: m.criterionVersion,
           evaluatedAt: now,
         },
-      }),
-    ),
+      });
+    }),
   );
 
   return mappings.length;
