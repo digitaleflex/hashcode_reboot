@@ -116,7 +116,10 @@ export async function GET(req: NextRequest) {
         // Preuves de consentement du membre (historique complet, versions incluses).
         db.consent.findMany({
           where: { email },
-          select: { id: true, purpose: true, choice: true, textVersion: true, createdAt: true },
+          select: {
+            id: true, purpose: true, choice: true, textVersion: true,
+            proof: true, createdAt: true,
+          },
           orderBy: { createdAt: "desc" },
         }),
         // Résultats le concernant (jamais de scoring d'autrui).

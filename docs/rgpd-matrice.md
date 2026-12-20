@@ -25,6 +25,9 @@ n'exporte jamais le secret 2FA ni le token de session.
 | Événements analytics bruts | 395 j (13 mois) | `cron/purge` |
 | Logs emails unitaires | 395 j | `cron/purge` |
 | Métriques fournisseur | 395 j | `cron/purge` |
+
+Chaque purge écrit un heartbeat `cron_purge` **et** une ligne `AuditLog`
+`retention.purge` avec les volumes supprimés.
 | `AuditLog`, `Consent`, `Qualification` | non purgés | preuve légale / historique |
 | `Member` soft-deleted | non purgé automatiquement | **point ouvert** : politique de purge à décider |
 | Sauvegardes PostgreSQL | 14 j locaux (`BACKUP_RETENTION_DAYS`) + copie off-site B2 | `scripts/backup.sh` |

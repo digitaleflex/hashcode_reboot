@@ -33,5 +33,18 @@ export async function GET(req: NextRequest) {
   } catch {
     /* ignore */
   }
+  // Trace d'audit des volumes purgés (preuve de traitement RGPD).
+  try {
+    await db.auditLog.create({
+      data: {
+        actor: "system",
+        action: "retention.purge",
+        entityType: "system",
+        metadata: JSON.stringify(purged),
+      },
+    });
+  } catch {
+    /* ignore */
+  }
   return NextResponse.json({ ok: true, at: new Date().toISOString(), purged });
 }
