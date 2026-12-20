@@ -93,6 +93,20 @@ export default function DashboardMentoring() {
   const [cancelling, setCancelling] = useState(false);
   const [acting, setActing] = useState<string | null>(null);
   const [scheduleDates, setScheduleDates] = useState<Record<string, string>>({});
+  const [sessionReports, setSessionReports] = useState<
+    Record<string, { summary: string; actions: string }>
+  >({});
+
+  function reportFor(sessionId: string) {
+    return sessionReports[sessionId] ?? { summary: "", actions: "" };
+  }
+
+  function setReport(sessionId: string, patch: Partial<{ summary: string; actions: string }>) {
+    setSessionReports((r) => ({
+      ...r,
+      [sessionId]: { ...(r[sessionId] ?? { summary: "", actions: "" }), ...patch },
+    }));
+  }
 
   const load = useCallback(async () => {
     setError(null);
@@ -143,11 +157,17 @@ export default function DashboardMentoring() {
 
   async function completeSession(sessionId: string) {
     setActing(`complete-${sessionId}`);
+    const report = reportFor(sessionId);
     try {
       await fetch("/api/account/mentoring/sessions", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "complete", sessionId }),
+        body: JSON.stringify({
+          action: "complete",
+          sessionId,
+          ...(report.summary.trim() ? { summary: report.summary.trim() } : {}),
+          ...(report.actions.trim() ? { actions: report.actions.trim() } : {}),
+        }),
       });
       await load();
     } finally {
@@ -448,14 +468,38 @@ export default function DashboardMentoring() {
                             Terminée{s.rating ? ` · ${s.rating}/5` : ""}
                           </span>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => void completeSession(s.id)}
-                            disabled={acting === `complete-${s.id}`}
-                            className="rounded-md border border-border px-2.5 py-1 text-xs hover:border-lime/60 hover:text-lime disabled:opacity-40"
-                          >
-                            Marquer terminée
-                          </button>
+                          <details className="w-full">
+                            <summary className="cursor-pointer text-xs text-muted-foreground hover:text-lime">
+                              Clôturer la séance…
+                            </summary>
+                            <div className="mt-2 space-y-2">
+                              <textarea
+                                rows={2}
+                                value={reportFor(s.id).summary}
+                                onChange={(e) => setReport(s.id, { summary: e.target.value })}
+                                maxLength={2000}
+                                aria-label="Compte rendu de la séance"
+                                placeholder="Compte rendu (optionnel)"
+                                className="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm focus:border-lime focus:outline-none focus:ring-1 focus:ring-lime"
+                              />
+                              <input
+                                value={reportFor(s.id).actions}
+                                onChange={(e) => setReport(s.id, { actions: e.target.value })}
+                                maxLength={2000}
+                                aria-label="Actions et prochaines étapes"
+                                placeholder="Actions / prochaines étapes (optionnel)"
+                                className="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm focus:border-lime focus:outline-none focus:ring-1 focus:ring-lime"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void completeSession(s.id)}
+                                disabled={acting === `complete-${s.id}`}
+                                className="rounded-md border border-border px-2.5 py-1 text-xs hover:border-lime/60 hover:text-lime disabled:opacity-40"
+                              >
+                                Confirmer la clôture
+                              </button>
+                            </div>
+                          </details>
                         )}
                       </li>
                     ))}

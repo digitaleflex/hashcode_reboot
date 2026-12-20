@@ -36,6 +36,8 @@ const patchSchema = z.discriminatedUnion("action", [
       action: z.literal("complete"),
       sessionId: z.string().min(1),
       notes: z.string().trim().max(500).optional(),
+      summary: z.string().trim().max(2000).optional(),
+      actions: z.string().trim().max(2000).optional(),
     })
     .strict(),
   z
@@ -185,6 +187,8 @@ export async function PATCH(req: NextRequest) {
         data: {
           completedAt: target.completedAt ?? new Date(),
           ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
+          ...(parsed.data.summary !== undefined ? { summary: parsed.data.summary } : {}),
+          ...(parsed.data.actions !== undefined ? { actions: parsed.data.actions } : {}),
         },
         select: { id: true, completedAt: true },
       });

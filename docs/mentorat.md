@@ -62,8 +62,11 @@ UI/API : `src/lib/mentoring-options.ts`.
 
 - Le dashboard affiche aussi les suivis où le membre est **mentor**
   (`data.mentees`).
-- Un mentor peut **planifier** une séance et la **marquer terminée**.
+- Un mentor peut **planifier** une séance, la **marquer terminée** avec un
+  compte rendu (`summary`) et des actions/prochaines étapes (`actions`).
 - Un mentoré peut **noter** (1-5) une séance terminée.
+- L'admin qui clôt un suivi peut saisir un **bilan de clôture**
+  (`closingSummary`, `closedBy`).
 - Emails best-effort : confirmation de demande, assignation mentor/mentoré,
   séance planifiée.
 
@@ -75,8 +78,6 @@ UI/API : `src/lib/mentoring-options.ts`.
 
 ## 5. Limites restantes
 
-- Pas de compte rendu structuré ni de bilan de clôture (seuls `notes` et la
-  note 1-5 existent).
 - Pas de modification/suppression d'une séance, ni de lien visio stocké.
 - Pas d'email admin à la réception d'une nouvelle demande.
 - Pas de tests d'intégration/E2E mentorat (unitaires : validation des

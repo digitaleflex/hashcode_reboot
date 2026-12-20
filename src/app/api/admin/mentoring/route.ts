@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { requireAdminRole, checkCSRF } from "@/lib/admin-auth";
+import { requireAdminRole, checkCSRF, getAdminIdentity } from "@/lib/admin-auth";
 import { rateLimit, rateKey } from "@/lib/rate-limit";
 import { blockIfTesting } from "@/lib/test-guard";
 import { bodyLimit } from "@/lib/body-limit";
@@ -40,6 +40,7 @@ const contactedSchema = z.object({
 const endSchema = z.object({
   action: z.literal("end"),
   mentorshipId: z.string().min(1),
+  closingSummary: z.string().trim().max(2000).optional(),
 });
 
 const declineSchema = z.object({
@@ -548,13 +549,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, mentorship: existing });
     }
 
+    const closedBy = await getAdminIdentity(req);
     const mentorship = await db.mentorship.update({
       where: { id: existing.id },
-      data: { status: "ENDED", endedAt: new Date() },
-      select: { id: true, status: true, endedAt: true },
+      data: {
+        status: "ENDED",
+        endedAt: new Date(),
+        closingSummary: action.closingSummary ?? null,
+        closedBy,
+      },
+      select: { id: true, status: true, endedAt: true, closingSummary: true },
     });
 
-    await audit("mentoring.end", "mentorship", mentorship.id, {});
+    await audit("mentoring.end", "mentorship", mentorship.id, {
+      closedBy,
+      hasSummary: Boolean(action.closingSummary),
+    });
     return NextResponse.json({ ok: true, mentorship });
   } catch (err) {
     return errorToResponse(err);

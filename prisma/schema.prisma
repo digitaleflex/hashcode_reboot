@@ -1109,13 +1109,17 @@ model WorkshopEnrollment {
 /// Un Mentorship lie un mentor (membre) à un mentoré (membre).
 /// status : ACTIVE | PAUSED | ENDED.
 model Mentorship {
-  id        String    @id @default(cuid())
-  mentorId  String
-  menteeId  String
-  status    String    @default("ACTIVE")
-  frequency String    @default("monthly")
-  startedAt DateTime  @default(now())
-  endedAt   DateTime?
+  id             String    @id @default(cuid())
+  mentorId       String
+  menteeId       String
+  status         String    @default("ACTIVE")
+  frequency      String    @default("monthly")
+  startedAt      DateTime  @default(now())
+  endedAt        DateTime?
+  /// Bilan de clôture rédigé par l'admin qui termine le suivi.
+  closingSummary String?
+  /// Email de l'admin ayant clôturé.
+  closedBy       String?
 
   mentor   Member              @relation("Mentor", fields: [mentorId], references: [id], onDelete: Cascade)
   mentee   Member              @relation("Mentee", fields: [menteeId], references: [id], onDelete: Cascade)
@@ -1158,6 +1162,10 @@ model MentorshipSession {
   mentorshipId String
   scheduledAt  DateTime
   completedAt  DateTime?
+  /// Compte rendu structuré de la séance (mentor).
+  summary      String?
+  /// Actions / prochaines étapes décidées.
+  actions      String?
   notes        String?
   rating       Int?
   createdAt    DateTime  @default(now())

@@ -114,6 +114,7 @@ export default function AdminMentoringPage() {
   const [suggestions, setSuggestions] = React.useState<Suggestion[]>([]);
   const [suggesting, setSuggesting] = React.useState(false);
   const [acting, setActing] = React.useState<string | null>(null);
+  const [closingSummaries, setClosingSummaries] = React.useState<Record<string, string>>({});
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -178,6 +179,26 @@ export default function AdminMentoringPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "decline", requestId }),
+      });
+      if (!err) await load();
+    } finally {
+      setActing(null);
+    }
+  }
+
+  async function endMentorship(mentorshipId: string) {
+    setActing(`end-${mentorshipId}`);
+    try {
+      const { error: err } = await fetchJson("/api/admin/mentoring", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "end",
+          mentorshipId,
+          ...(closingSummaries[mentorshipId]?.trim()
+            ? { closingSummary: closingSummaries[mentorshipId].trim() }
+            : {}),
+        }),
       });
       if (!err) await load();
     } finally {
@@ -360,6 +381,34 @@ export default function AdminMentoringPage() {
                         <Sparkles className="size-4" />
                         {expanded ? "Masquer" : "Suggérer un mentor"}
                       </button>
+                    )}
+                    {assigned && (
+                      <details className="w-full">
+                        <summary className="cursor-pointer text-xs text-muted-foreground hover:text-lime">
+                          Clôturer le suivi…
+                        </summary>
+                        <div className="mt-2 space-y-2">
+                          <textarea
+                            rows={2}
+                            value={closingSummaries[assigned.id] ?? ""}
+                            onChange={(e) =>
+                              setClosingSummaries((s) => ({ ...s, [assigned.id]: e.target.value }))
+                            }
+                            maxLength={2000}
+                            aria-label="Bilan de clôture du mentorat"
+                            placeholder="Bilan de clôture (optionnel)"
+                            className="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm focus:border-lime focus:outline-none focus:ring-1 focus:ring-lime"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void endMentorship(assigned.id)}
+                            disabled={acting === `end-${assigned.id}`}
+                            className="rounded-md border border-border px-2.5 py-1 text-xs hover:border-lime/60 hover:text-lime disabled:opacity-40"
+                          >
+                            Confirmer la clôture
+                          </button>
+                        </div>
+                      </details>
                     )}
                   </div>
                 </div>
