@@ -462,6 +462,85 @@ describe("GET /api/admin/verify", () => {
   });
 });
 
+// ── RBAC admin : négatif, révocation, cookie legacy (#286) ──────
+
+describe("RBAC admin — gardes négatives et révocation (#286)", () => {
+  before(ensureServer);
+
+  async function adminMember() {
+    const db = getPrisma();
+    const m = await db.member.findUnique({
+      where: { email: ADMIN_EMAIL },
+      select: { id: true },
+    });
+    assert.ok(m, "le membre admin de test doit exister");
+    return m;
+  }
+
+  test("ancien cookie hashcode-admin seul → aucun accès admin", async () => {
+    const res = await httpRequest("GET", "/api/admin/verify", {
+      cookies: { "hashcode-admin.session_token": "legacy.invalid" },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.json?.authed, false);
+    assert.equal(res.json?.role, null);
+  });
+
+  test("anonyme : mutation admin refusée", async () => {
+    const res = await httpRequest("POST", "/api/admin/announce-dashboard", {
+      body: {},
+    });
+    assert.equal(res.status, 403);
+  });
+
+  test("viewer : écriture et routes operator refusées (rôle relu en DB)", async () => {
+    const db = getPrisma();
+    const jar = await authedJar();
+    const m = await adminMember();
+    try {
+      await db.member.update({ where: { id: m.id }, data: { adminRole: "viewer" } });
+
+      const verify = await httpRequest("GET", "/api/admin/verify", { cookies: jar });
+      assert.equal(verify.json?.role, "viewer");
+
+      const patch = await httpRequest("PATCH", `/api/members/${m.id}`, {
+        cookies: jar,
+        body: { adminNote: "viewer-ne-doit-pas-ecrire" },
+      });
+      assert.equal(patch.status, 403);
+
+      const admins = await httpRequest("GET", "/api/admin/admins", { cookies: jar });
+      assert.equal(admins.status, 403);
+    } finally {
+      await db.member.update({ where: { id: m.id }, data: { adminRole: "operator" } });
+    }
+  });
+
+  test("révocation (rôle null) : session encore valide mais plus d'accès admin", async () => {
+    const db = getPrisma();
+    const jar = await authedJar();
+    const m = await adminMember();
+    try {
+      await db.member.update({ where: { id: m.id }, data: { adminRole: null } });
+      const res = await httpRequest("GET", "/api/admin/verify", { cookies: jar });
+      assert.equal(res.status, 200);
+      assert.equal(res.json?.authed, false);
+    } finally {
+      await db.member.update({ where: { id: m.id }, data: { adminRole: "operator" } });
+    }
+  });
+
+  test("auto-rétrogradation refusée (aucune écriture)", async () => {
+    const jar = await authedJar();
+    const m = await adminMember();
+    const res = await httpRequest("PATCH", `/api/members/${m.id}`, {
+      cookies: jar,
+      body: { adminRole: "viewer" },
+    });
+    assert.equal(res.status, 403);
+  });
+});
+
 // ── Protected endpoints ─────────────────────────────────────────
 
 describe("protected endpoints require auth", () => {

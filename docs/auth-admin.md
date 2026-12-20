@@ -132,6 +132,8 @@ contenu, puis relancer `prisma migrate deploy`.
 ```bash
 npm run test:admin-roles            # rôles, matrice, garde-fous (pur)
 node --test tests/admin-route-guards.test.cjs  # gardes/CSRF/cookies (statique)
+node --env-file=.env --test --test-name-pattern "RBAC admin" tests/integration.test.cjs
+                                   # négatif réel : viewer, anonyme, révocation, cookie legacy
 npm run validate                   # typecheck + lint + unit
 ```
 
